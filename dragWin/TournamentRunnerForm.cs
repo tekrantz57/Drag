@@ -12,6 +12,7 @@ public sealed class TournamentRunnerForm : Form
         Staged,
         Racing,
         ResultsReady,
+        Interrupted,
         Confirmed
     }
 
@@ -129,6 +130,9 @@ public sealed class TournamentRunnerForm : Form
     private DateTimeOffset lastRunnerButtonActionAt;
     private RunnerPhase phase;
     private bool heatArmed;
+    private int heatConnectionGeneration;
+    private DateTimeOffset heatArmedAt;
+    private volatile bool heatAcceptEvents;
     private bool currentHeatSimulated;
     private bool heatConfirmationSaved;
     private readonly bool demoMode;
@@ -227,7 +231,11 @@ public sealed class TournamentRunnerForm : Form
         lanesGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Result", HeaderText = "Outcome", ReadOnly = true, FillWeight = 85 });
         lanesGrid.Columns.Add(new DataGridViewTextBoxColumn { Name = "Status", HeaderText = "Status", ReadOnly = true, FillWeight = 100 });
 
-        sendHeatButton.Click += (_, _) => RunRunnerButtonAction(sendHeatButton, demoMode ? DemoHeat : SendHeat);
+        sendHeatButton.Click += async (_, _) =>
+        {
+            if (demoMode) RunRunnerButtonAction(sendHeatButton, DemoHeat);
+            else await RunRunnerButtonActionAsync(sendHeatButton, SendHeatAsync);
+        };
         startTreeButton.Click += (_, _) => RunRunnerButtonAction(startTreeButton, StartTree);
         confirmLaneChoiceButton.Click += (_, _) => RunRunnerButtonAction(confirmLaneChoiceButton, ConfirmLaneChoice);
         confirmButton.Click += (_, _) => ConfirmHeat();
@@ -239,12 +247,14 @@ public sealed class TournamentRunnerForm : Form
         repeatLineupButton.Visible = voiceAnnouncementsEnabled;
         lanesGrid.DataError += LanesGridOnDataError;
         client.MessageReceived += ClientOnMessageReceived;
+        client.ProtocolError += ClientOnProtocolError;
         connectionTimer.Tick += (_, _) => UpdateConnectionStatus();
         connectionTimer.Start();
         FormClosed += (_, _) =>
         {
             connectionTimer.Stop();
             client.MessageReceived -= ClientOnMessageReceived;
+            client.ProtocolError -= ClientOnProtocolError;
         };
 
         var menu = new MenuStrip();
@@ -510,7 +520,7 @@ public sealed class TournamentRunnerForm : Form
         sendHeatButton.Visible = !startTreeButton.Visible && phase is RunnerPhase.ReadyToStage or RunnerPhase.WaitingForStage or RunnerPhase.Staged or RunnerPhase.Racing;
         confirmLaneChoiceButton.Visible = phase == RunnerPhase.ChoosingLanes;
         confirmButton.Visible = phase == RunnerPhase.ResultsReady;
-        rerunButton.Visible = phase == RunnerPhase.ResultsReady;
+        rerunButton.Visible = phase is RunnerPhase.ResultsReady or RunnerPhase.Interrupted;
     }
 
     private void SetPhase(RunnerPhase nextPhase)
@@ -524,6 +534,7 @@ public sealed class TournamentRunnerForm : Form
             RunnerPhase.Staged => ("ALL LANES STAGED  |  Tree sequence pending", Color.FromArgb(218, 235, 250), Color.FromArgb(24, 71, 112)),
             RunnerPhase.Racing => ("RACE ACTIVE", Color.FromArgb(218, 235, 250), Color.FromArgb(24, 71, 112)),
             RunnerPhase.ResultsReady => ("RESULTS READY  |  Review advancement before confirming", Color.FromArgb(218, 242, 225), Color.FromArgb(22, 92, 55)),
+            RunnerPhase.Interrupted => ("HEAT INTERRUPTED  |  Review the timeline and rerun", Color.FromArgb(252, 222, 222), Color.FromArgb(139, 32, 32)),
             RunnerPhase.Confirmed => ("RESULTS CONFIRMED", Color.FromArgb(218, 242, 225), Color.FromArgb(22, 92, 55)),
             _ => ("CONTROLLER ERROR  |  Review the timeline", Color.FromArgb(252, 222, 222), Color.FromArgb(139, 32, 32))
         };
@@ -540,6 +551,10 @@ public sealed class TournamentRunnerForm : Form
 
     private void UpdateConnectionStatus()
     {
+        if (heatArmed && !currentHeatSimulated &&
+            (!client.IsConnected || client.ConnectionGeneration != heatConnectionGeneration ||
+             DateTimeOffset.Now - (client.LastFrameReceivedAt ?? heatArmedAt) > TimeSpan.FromSeconds(100)))
+            InterruptHeat("Controller connection lost.");
         if (!client.IsConnected) starter.Cancel();
         UpdateHeatActionButtons();
         if (demoMode)
@@ -611,7 +626,10 @@ public sealed class TournamentRunnerForm : Form
         return false;
     }
 
-    private void RunRunnerButtonAction(Button button, Func<bool> action)
+    private void RunRunnerButtonAction(Button button, Func<bool> action) =>
+        _ = RunRunnerButtonActionAsync(button, () => Task.FromResult(action()));
+
+    private async Task RunRunnerButtonActionAsync(Button button, Func<Task<bool>> action)
     {
         var now = DateTimeOffset.Now;
         if (now - lastRunnerButtonActionAt < TimeSpan.FromMilliseconds(700))
@@ -630,7 +648,7 @@ public sealed class TournamentRunnerForm : Form
         var keepDisabled = false;
         try
         {
-            keepDisabled = action();
+            keepDisabled = await action();
         }
         finally
         {
@@ -657,11 +675,11 @@ public sealed class TournamentRunnerForm : Form
         return true;
     }
 
-    private bool SendHeat()
+    private async Task<bool> SendHeatAsync()
     {
-        if (manualTreeStart && !StarterButtonSession.Supported(client.CurrentControllerIdentity))
+        if (!DragSerialClient.SupportsRaceSetup(client.CurrentControllerIdentity))
         {
-            MessageBox.Show(this, StarterButtonSession.FirmwareRequirement, Text);
+            MessageBox.Show(this, DragSerialClient.RaceSetupRequirement, Text);
             return false;
         }
         if (!client.IsConnected)
@@ -693,16 +711,26 @@ public sealed class TournamentRunnerForm : Form
                 "SET", "DIAL", entry.LaneNumber.ToString(),
                 entry.DialMilliseconds.ToString()]);
         }
-        commands.Add(StarterButtonSession.Supported(client.CurrentControllerIdentity)
-            ? ["ARM", manualTreeStart ? "MANUAL" : "AUTO"] : ["RESET"]);
-        starter.Arm(manualTreeStart);
+        commands.Add(["ARM", manualTreeStart ? "MANUAL" : "AUTO"]);
         currentHeatSimulated = false;
-        client.SendBatch(commands);
+        var generation = client.ConnectionGeneration;
         ClearFinish();
+        heatConnectionGeneration = generation;
+        heatArmedAt = DateTimeOffset.Now;
+        heatAcceptEvents = false;
         heatArmed = true;
+        starter.Arm(manualTreeStart);
+        SetPhase(RunnerPhase.WaitingForStage);
+        try { await client.ConfigureAndArmAsync(commands, () => heatAcceptEvents = true); }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException or TimeoutException or UnauthorizedAccessException)
+        {
+            if (!IsDisposed) InterruptHeat($"Heat not confirmed armed: {exception.Message}");
+            return false;
+        }
+        if (IsDisposed) return false;
+        if (!heatArmed) return false;
         AddTimeline("Heat armed. Stage only the displayed lanes.");
         Speak(RaceAnnouncementText.HeatArmed(heat.Entries.Select(entry => entry.LaneNumber)));
-        SetPhase(RunnerPhase.WaitingForStage);
         sendHeatButton.Enabled = false;
         UpdateHeatActionButtons();
         return true;
@@ -841,12 +869,34 @@ public sealed class TournamentRunnerForm : Form
         BeginInvoke(() => ProcessMessage(message));
     }
 
+    private void ClientOnProtocolError(object? sender, string error)
+    {
+        if (!IsDisposed && IsHandleCreated)
+            BeginInvoke(() => InterruptHeat(error));
+    }
+
+    private void InterruptHeat(string reason)
+    {
+        if (!heatArmed || currentHeatSimulated) return;
+        heatArmed = false;
+        starter.Cancel();
+        confirmButton.Enabled = false;
+        rerunButton.Enabled = true;
+        SetPhase(RunnerPhase.Interrupted);
+        AddTimeline($"Heat interrupted: {reason}");
+    }
+
     private void ProcessMessage(ProtocolMessage message)
     {
+        if (heatArmed && !currentHeatSimulated && client.ConnectionGeneration != heatConnectionGeneration)
+            InterruptHeat("Controller connection changed.");
+        if (phase == RunnerPhase.Interrupted) return;
         starter.Observe(message);
         UpdateHeatActionButtons();
         if (message.Type == "HEARTBEAT")
         {
+            if (heatArmed && message.Parts.Contains("WAITING_FOR_CLEAR"))
+                InterruptHeat("Controller ended the heat without delivering complete results.");
             if (heatArmed && manualTreeStart && starter.CanStart(client.IsConnected, client.CurrentControllerIdentity?.ProtocolVersion))
             {
                 SetPhase(RunnerPhase.Staged);
@@ -856,9 +906,14 @@ public sealed class TournamentRunnerForm : Form
         }
 
         Append(message.Encode());
-        if (!heatArmed && message.Type is "EVENT" or "RESULT") return;
+        if ((!heatArmed || (!currentHeatSimulated && !heatAcceptEvents)) && message.Type is "EVENT" or "RESULT") return;
+        if (message.Type == "ACK" && message.Parts.Count == 2 && message.Parts[1] == "RESET")
+            InterruptHeat("Controller reset during the heat.");
         if (message.Type == "ERROR")
         {
+            if (message.Parts.Count > 1 && message.Parts[1] is "SERIAL_QUEUE_DROPPED" or "SENSOR_CAPTURE_NOISE")
+                InterruptHeat(string.Join(':', message.Parts));
+            if (phase == RunnerPhase.Interrupted) return;
             phaseBanner.Text = "CONTROLLER ERROR  |  Review the timeline before continuing";
             phaseBanner.BackColor = Color.FromArgb(252, 222, 222);
             phaseBanner.ForeColor = Color.FromArgb(139, 32, 32);
@@ -956,13 +1011,34 @@ public sealed class TournamentRunnerForm : Form
                     Speak("Staging aborted. Please restage.");
                     break;
                 case "RACE_COMPLETE":
+                    if (!currentHeatSimulated && (phase != RunnerPhase.Racing || !HasCompleteControllerResults()))
+                    {
+                        InterruptHeat("Missing or inconsistent lane results.");
+                        break;
+                    }
                     heatArmed = false;
                     SetPhase(RunnerPhase.ResultsReady);
                     ShowResultsSummary();
                     AddTimeline("Race complete. Review the results before confirming advancement.");
                     break;
+                case "WAITING_FOR_CLEAR":
+                    InterruptHeat("Controller ended the heat without delivering complete results.");
+                    break;
             }
         }
+    }
+
+    private bool HasCompleteControllerResults()
+    {
+        var placed = liveResults.Values.Where(result => result.Place.HasValue).ToArray();
+        return liveResults.Count == heat.Entries.Count &&
+            liveResults.Values.All(result => result.DidNotFinish
+                ? !result.Finished && !result.Fouled && !result.Place.HasValue
+                : result.Place.HasValue && result.ReactionUs.HasValue &&
+                    (result.Fouled || result.Finished && (result.Valid || result.BreakoutUs.HasValue))) &&
+            placed.Select(result => result.Place!.Value).Order().SequenceEqual(Enumerable.Range(1, placed.Length)) &&
+            liveResults.Values.Count(result => result.Winner) == (placed.Length == 0 ? 0 : 1) &&
+            placed.All(result => result.Winner == (result.Place == 1));
     }
 
     private void UpdateStatusCells()

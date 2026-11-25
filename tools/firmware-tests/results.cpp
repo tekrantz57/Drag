@@ -16,6 +16,7 @@ void resetTest(RaceMode mode) {
   droppedSerialMessageCount = 0;
   raceMode = mode;
   starterButtonMode = startAuthorized = false;
+  raceSetupHeld = false;
   lightTestEnabled = false;
   stagedDelayMs = DEFAULT_STAGED_DELAY_MS;
   activeLaneCount = 4;
@@ -98,9 +99,23 @@ void starterTests() {
       updateTree(authorizedAt + stagedDelayMs);
       assert(treeState == TreeState::RaceActive);
 
-      // Arm is atomic, even when replacing an already active automatic race.
+      // A setup or ARM request must not replace an active race.
       starterButtonMode = false;
+      const auto epoch = raceEpochUs;
+      command("SETUP:BEGIN");
       command("ARM:MANUAL");
+      assert(!raceSetupHeld && !starterButtonMode && treeState == TreeState::RaceActive && raceEpochUs == epoch);
+      assert(Serial.output.find("ERROR:STATE:SETUP") != std::string::npos);
+      assert(Serial.output.find("ERROR:STATE:ARM") != std::string::npos);
+      command("RESET");
+      command("SETUP:BEGIN");
+      assert(raceSetupHeld);
+      command("SETUP:CANCEL");
+      assert(raceSetupHeld && Serial.output.find("ACK:SETUP:CANCEL") != std::string::npos);
+      updateTree(testTimeMs);
+      assert(treeState == TreeState::WaitingForAllLanes);
+      command("ARM:MANUAL");
+      assert(!raceSetupHeld);
       assert(starterButtonMode && treeState == TreeState::WaitingForAllLanes && !startAuthorized);
 #ifdef DRAG_DUE_CAPTURE
       testTimeMs += 3;  // Re-arming takes a fresh baseline and requalifies held stage beams.
@@ -127,6 +142,7 @@ void starterTests() {
       updateTree(testTimeMs);
       assert(treeState == TreeState::RaceActive);
 
+      command("RESET");
       command("ARM:AUTO");
       assert(!starterButtonMode);
 #ifdef DRAG_DUE_CAPTURE
@@ -144,12 +160,39 @@ void starterTests() {
 }
 
 void shortPulseTests() {
+  resetTest(RaceMode::HeadsUp);
+  stage(true);
+  heatLaneMask = 1;
+  treeMode = TreeMode::Full;
+  treeState = TreeState::RaceActive;
+  raceEpochUs = 0;
+  testTimeMs = 1601;
+  testPinLevels[A1] = LOW;
+  scanSensors(testTimeMs);
+  updateLaneRace(0);
+  testTimeMs = 1602;
+  testPinLevels[A3] = HIGH;
+  scanSensors(testTimeMs);
+  updateLaneRace(0);
+  assert(!lanes[0].finished && lanes[0].pendingDownstreamMask);
+  testPinLevels[A3] = LOW;
+  testTimeMs = 1604;
+  scanSensors(testTimeMs);
+  updateLaneRace(0);
+  assert(lanes[0].launched && lanes[0].finished && lanes[0].elapsedUs == 1000);
+
   for (auto mode : {RaceMode::HeadsUp, RaceMode::Bracket}) {
     resetTest(mode);
     stage(false);
     heatLaneMask = 1;
     splitLaneMask = 0;
     treeState = TreeState::RaceActive;
+    testPinLevels[A3] = HIGH;
+    scanSensors(testTimeMs);
+    updateLaneRace(0);
+    assert(!lanes[0].finished);
+    testPinLevels[A3] = LOW;
+    scanSensors(testTimeMs);
     lanes[0].launched = true;
     lanes[0].launchedAtUs = 1000;
     testTimeMs = 20;
@@ -184,7 +227,7 @@ void shortPulseTests() {
     scanSensors(testTimeMs);
     updateLaneRace(0);
     assert(lanes[0].finishedAtUs == 30000 && lanes[0].elapsedUs == 29000);
-    assert(sensors[0][FinishSensor].blockedEdgeCount() == 2);
+    assert(sensors[0][FinishSensor].blockedEdgeCount() == 3);
 
     // The exact same short pulse must not bypass staging or interval debounce.
     splitLaneMask = 1;

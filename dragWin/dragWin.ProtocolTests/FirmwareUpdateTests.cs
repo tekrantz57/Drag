@@ -12,14 +12,14 @@ internal static class FirmwareUpdateTests
         try
         {
             var mega = ControllerFirmwarePackage.Load(megaPath);
-            var duePath = Path.Combine(Path.GetDirectoryName(megaPath)!, "DragMC-due-0.1.2.dragfw");
+            var duePath = Path.Combine(Path.GetDirectoryName(megaPath)!, "DragMC-due-0.1.3.dragfw");
             var due = ControllerFirmwarePackage.Load(duePath);
             var bundled = ControllerFirmwarePackage.LoadBundledPackages();
             Check(FirmwareUpdatePolicy.SelectPackage(bundled, ControllerFirmwarePackage.MegaBoardProfile).Manifest.FirmwareVersion == mega.Manifest.FirmwareVersion &&
                 FirmwareUpdatePolicy.SelectPackage(bundled, ControllerFirmwarePackage.DueBoardProfile).Manifest.FirmwareVersion == due.Manifest.FirmwareVersion,
                 "The app output does not contain exactly one matching package per board.");
-            var dueIdentity = new ControllerIdentity("DRAG_MC_DUE", due.Manifest.FirmwareVersion, 11, "SAM3X8E");
-            var megaIdentity = new ControllerIdentity("DRAG_MC", mega.Manifest.FirmwareVersion, 11, "MEGA2560");
+            var dueIdentity = new ControllerIdentity("DRAG_MC_DUE", due.Manifest.FirmwareVersion, 12, "SAM3X8E");
+            var megaIdentity = new ControllerIdentity("DRAG_MC", mega.Manifest.FirmwareVersion, 12, "MEGA2560");
             var light = new ControllerIdentity("DRAG_MC_DUE_LIGHT_TEST", "0.1.0", 8, "SAM3X8E");
             Check(due.IsDue && !mega.IsDue, "Package profile detection failed.");
             Check(FirmwareUpdatePolicy.IdentifyBoard(light) == ControllerFirmwarePackage.DueBoardProfile, "Light-only Due cannot migrate to race firmware.");

@@ -267,7 +267,7 @@ public sealed class MainForm : Form
             RefreshTournaments();
         });
         runTournamentButton.Click += (_, _) => RunMainButtonAction(runTournamentButton, RunSelectedTournament);
-        startPracticeButton.Click += (_, _) => RunMainButtonAction(startPracticeButton, StartPracticeSetup);
+        startPracticeButton.Click += async (_, _) => await RunMainButtonActionAsync(startPracticeButton, StartPracticeSetupAsync);
         configureRaceMenuItem.Click += (_, _) => ShowRaceSettings();
         updateControllerFirmwareMenuItem.Click += async (_, _) =>
             await UpdateControllerFirmwareAsync();
@@ -299,6 +299,7 @@ public sealed class MainForm : Form
             PostToUi(() => AppendLog($"! {error}"));
         heartbeatTimer.Tick += (_, _) =>
         {
+            passResultsForm?.CheckControllerConnection();
             UpdatePracticeStartButton();
             UpdateConnectionLabel();
             CheckAutoConnectAttempt();
@@ -1188,7 +1189,10 @@ public sealed class MainForm : Form
         "DragWin",
         "controller-port.txt");
 
-    private void RunMainButtonAction(Button button, Action action)
+    private void RunMainButtonAction(Button button, Action action) =>
+        _ = RunMainButtonActionAsync(button, () => { action(); return Task.CompletedTask; });
+
+    private async Task RunMainButtonActionAsync(Button button, Func<Task> action)
     {
         var now = DateTimeOffset.Now;
         if (now - lastMainButtonActionAt < TimeSpan.FromMilliseconds(700))
@@ -1206,7 +1210,7 @@ public sealed class MainForm : Form
         button.Enabled = false;
         try
         {
-            action();
+            await action();
         }
         finally
         {
@@ -1378,7 +1382,7 @@ public sealed class MainForm : Form
         return true;
     }
 
-    private void StartPracticeSetup()
+    private async Task StartPracticeSetupAsync()
     {
         if (!client.IsConnected)
         {
@@ -1386,9 +1390,9 @@ public sealed class MainForm : Form
             return;
         }
 
-        if (persistedSettings.ManualTreeStart && !StarterButtonSession.Supported(client.CurrentControllerIdentity))
+        if (!DragSerialClient.SupportsRaceSetup(client.CurrentControllerIdentity))
         {
-            MessageBox.Show(this, StarterButtonSession.FirmwareRequirement, Text);
+            MessageBox.Show(this, DragSerialClient.RaceSetupRequirement, Text);
             return;
         }
 
@@ -1406,17 +1410,24 @@ public sealed class MainForm : Form
             return;
         }
         commands.Add(["SET", "HEAT_LANES", string.Join(',', selectedLanes)]);
-        commands.Add(StarterButtonSession.Supported(client.CurrentControllerIdentity)
-            ? ["ARM", persistedSettings.ManualTreeStart ? "MANUAL" : "AUTO"] : ["RESET"]);
-        practiceStarter.Arm(persistedSettings.ManualTreeStart);
-        if (!SendCommandBatch(commands))
+        var manualStart = persistedSettings.ManualTreeStart;
+        commands.Add(["ARM", manualStart ? "MANUAL" : "AUTO"]);
+        var pass = BeginPracticePassResults(selectedLanes, dialMilliseconds: passDials);
+        pass.PrepareForArm();
+        practiceStarter.Arm(manualStart);
+        try { await client.ConfigureAndArmAsync(commands, pass.AcceptArmEvents); }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException or TimeoutException or UnauthorizedAccessException)
         {
             practiceStarter.Cancel();
+            if (!pass.IsDisposed) pass.SetupFailed(exception.Message);
+            if (!IsDisposed)
+                MessageBox.Show(this, $"Practice setup was not confirmed.\n\n{exception.Message}", Text);
             return;
         }
+        if (IsDisposed) return;
+        firmwareUpdateGuard.CommandSent(commands[^1]);
         UpdatePracticeStartButton();
         SaveCurrentSettings();
-        BeginPracticePassResults(selectedLanes, dialMilliseconds: passDials);
         ResetPracticeDials();
         AppendLog($"Practice setup sent for lane(s): {string.Join(", ", selectedLanes)}.");
     }

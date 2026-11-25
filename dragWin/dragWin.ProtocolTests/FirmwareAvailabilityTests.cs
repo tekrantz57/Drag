@@ -14,10 +14,10 @@ internal static class FirmwareAvailabilityTests
         AvailableFirmwareUpdate? Check(ControllerIdentity? candidate, IReadOnlyList<ControllerFirmwarePackage>? choices = null) =>
             FirmwareAvailability.Check(candidate, () => choices ?? packages, out _);
         var update = Check(identity);
-        Verify(update is { InstalledVersion: "0.6.7", AvailableVersion: "0.6.8" }, "Older Mega did not get its own package.");
+        Verify(update is { InstalledVersion: "0.6.7" } && update.AvailableVersion == mega.Manifest.FirmwareVersion, "Older Mega did not get its own package.");
         Verify(Check(identity with { FirmwareVersion = mega.Manifest.FirmwareVersion }) is null, "Equal firmware advertised an update.");
-        Verify(Check(identity with { FirmwareVersion = "0.6.9" }) is null &&
-            Check(identity with { FirmwareVersion = "0.6.10" }) is null, "Newer numeric firmware advertised a downgrade.");
+        Verify(Check(identity with { FirmwareVersion = "0.6.10" }) is not null &&
+            Check(identity with { FirmwareVersion = "0.6.12" }) is null, "Numeric firmware update direction was wrong.");
         var dueIdentity = new ControllerIdentity("DRAG_MC_DUE", "0.1.1", 11, "SAM3X8E");
         Verify(Check(dueIdentity)?.AvailableVersion == due.Manifest.FirmwareVersion, "Due was compared against Mega.");
         Verify(Check(dueIdentity with { FirmwareVersion = due.Manifest.FirmwareVersion }) is null, "Equal Due advertised update.");
@@ -110,7 +110,7 @@ internal static class FirmwareAvailabilityTests
             form.ClientSize = new Size(width, 180);
             notice.SetAvailability(update, true, "");
             Application.DoEvents();
-            Verify(notice.Visible && button.Enabled && label.Text.Contains("0.6.7 -> 0.6.8"), "Update notice not presented.");
+            Verify(notice.Visible && button.Enabled && label.Text.Contains($"{update.InstalledVersion} -> {update.AvailableVersion}"), "Update notice not presented.");
             Verify(label.Right <= button.Left && button.Right <= button.Parent!.ClientSize.Width && button.Bottom <= notice.Height,
                 "Notice controls overlap or clip.");
         }

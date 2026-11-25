@@ -5,12 +5,28 @@ ASCII `0x20` through `0x7E` are not permitted inside a message.
 
 The serial link runs at 115200 baud.
 
-Current source firmware is Mega DragMC 0.6.8 / Due 0.1.2, protocol 11. Protocol 9 added optional
+Current source firmware is Mega DragMC 0.6.11 / Due 0.1.3, protocol 12. Protocol 9 added optional
 starter-button authorization. Protocol 10 captures speed-trap and finish on the
 first sampled raw blocked edge and adds requested scan-timing diagnostics. Pins,
 staging debounce, and Tree timing are unchanged.
 Protocol 11 adds lane-scoped monitoring and `CAPTURE` sensor status. The Due
 physically detaches unused inputs; the Mega retains polling and filters diagnostics.
+
+Protocol 12 adds acknowledged race setup. DragWin sends `SETUP:BEGIN`, waits for
+`ACK:SETUP:BEGIN`, then sends each setting and waits for the matching
+`ACK:SET:...` before sending `ARM:AUTO` or `ARM:MANUAL`. Setup holds the
+Tree until ARM succeeds. A live race, staging hold, or pending final results
+rejects setup and arming. If setup is interrupted, correct the error and
+retry setup from the beginning; the hold lasts until ARM, explicit RESET, or
+controller reboot. `SETUP:CANCEL` acknowledges cancellation while keeping the
+controller disarmed; a fresh setup and ARM or an explicit RESET releases the
+hold. RESET intentionally abandons the current controller race.
+DragWin requires protocol 12 for hardware practice and tournament arming.
+
+A finish or downstream timing edge is eligible only after a qualified launch.
+DragWin does not resume a partial result stream across a disconnect: a lost
+frame, connection change, or incomplete final result interrupts the run.
+Tournament results must pass validation before advancement can be confirmed.
 
 ```text
 PART:PART:PART:XX

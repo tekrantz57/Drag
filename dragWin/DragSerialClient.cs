@@ -12,6 +12,15 @@ public sealed class DragSerialClient : IDisposable
     private string? lastTreeEventSignature;
     private long lastTreeEventAtMs;
     private ControllerIdentity? currentControllerIdentity;
+    private uint? lastRaceSequence;
+    private int connectionGeneration;
+    private readonly SemaphoreSlim raceSetupLock = new(1, 1);
+
+    public int ConnectionGeneration => Volatile.Read(ref connectionGeneration);
+    internal static bool SupportsRaceSetup(ControllerIdentity? identity) =>
+        StarterButtonSession.Supported(identity) && identity!.ProtocolVersion >= 12;
+    internal const string RaceSetupRequirement =
+        "Acknowledged race setup requires DragMC protocol 12 (Mega 0.6.11 or Due 0.1.3, or newer).";
 
     public event EventHandler<ProtocolMessage>? MessageReceived;
     public event EventHandler<string>? ProtocolError;
@@ -95,12 +104,19 @@ public sealed class DragSerialClient : IDisposable
         }
     }
 
-    public void Send(params string[] parts)
+    public void Send(params string[] parts) => SendCore(parts, duringSetup: false);
+
+    private static bool ChangesRaceSetup(string[] command) =>
+        command.Length > 0 && command[0] is "SET" or "SETUP" or "ARM" or "RESET" or "START_TREE" or "LIGHT_TEST";
+
+    private void SendCore(string[] parts, bool duringSetup)
     {
         var line = ProtocolMessage.Create(parts).Encode();
 
         lock (syncRoot)
         {
+            if (!duringSetup && raceSetupLock.CurrentCount == 0 && ChangesRaceSetup(parts))
+                throw new InvalidOperationException("Race setup is already in progress.");
             if (serialPort?.IsOpen != true)
             {
                 throw new InvalidOperationException("The serial port is not connected.");
@@ -123,7 +139,8 @@ public sealed class DragSerialClient : IDisposable
     public void SendBatch(IEnumerable<string[]> commands)
     {
         ArgumentNullException.ThrowIfNull(commands);
-        var lines = commands
+        var batch = commands.ToArray();
+        var lines = batch
             .Select(parts => ProtocolMessage.Create(parts).Encode())
             .ToArray();
         if (lines.Length == 0)
@@ -133,6 +150,8 @@ public sealed class DragSerialClient : IDisposable
 
         lock (syncRoot)
         {
+            if (raceSetupLock.CurrentCount == 0 && batch.Any(ChangesRaceSetup))
+                throw new InvalidOperationException("Race setup is already in progress.");
             if (serialPort?.IsOpen != true)
             {
                 throw new InvalidOperationException("The serial port is not connected.");
@@ -153,6 +172,75 @@ public sealed class DragSerialClient : IDisposable
                 throw;
             }
         }
+    }
+
+    internal async Task ConfigureAndArmAsync(IEnumerable<string[]> commands, Action? beforeArm = null)
+    {
+        if (!await raceSetupLock.WaitAsync(0))
+            throw new InvalidOperationException("Another race setup is already in progress.");
+        var generation = ConnectionGeneration;
+        var armSent = false;
+        try
+        {
+            foreach (var command in commands.Prepend(new[] { "SETUP", "BEGIN" }))
+            {
+                var reply = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                string[] expected = ["ACK", .. command];
+                void OnReply(object? sender, ProtocolMessage message)
+                {
+                    if (message.Parts.SequenceEqual(expected)) reply.TrySetResult();
+                    else if (message.Type == "ERROR")
+                        reply.TrySetException(new InvalidOperationException(string.Join(':', message.Parts)));
+                }
+                void OnError(object? sender, string error) =>
+                    reply.TrySetException(new InvalidOperationException(error));
+                MessageReceived += OnReply;
+                ProtocolError += OnError;
+                try
+                {
+                    lock (syncRoot)
+                    {
+                        if (generation != ConnectionGeneration)
+                            throw new InvalidOperationException("The controller connection changed during setup.");
+                        if (command[0] == "ARM") { beforeArm?.Invoke(); armSent = true; }
+                        SendCore(command, duringSetup: true);
+                    }
+                    await reply.Task.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+                }
+                finally
+                {
+                    MessageReceived -= OnReply;
+                    ProtocolError -= OnError;
+                }
+            }
+            if (generation != ConnectionGeneration)
+                throw new InvalidOperationException("The controller connection changed during setup.");
+        }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException or TimeoutException or UnauthorizedAccessException)
+        {
+            if (!armSent && generation == ConnectionGeneration && IsConnected)
+            {
+                var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                void OnCancel(object? sender, ProtocolMessage message)
+                {
+                    if (message.Parts.SequenceEqual(new[] { "ACK", "SETUP", "CANCEL" }))
+                        cancelled.TrySetResult();
+                }
+                MessageReceived += OnCancel;
+                try
+                {
+                    SendCore(["SETUP", "CANCEL"], duringSetup: true);
+                    await cancelled.Task.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
+                }
+                catch (Exception cancelError) when (cancelError is IOException or InvalidOperationException or TimeoutException or UnauthorizedAccessException) { }
+                finally { MessageReceived -= OnCancel; }
+            }
+            throw new InvalidOperationException(
+                armSent
+                    ? "ARM may have reached the controller. Check the controller and explicitly reset before retrying."
+                    : "Setup was not confirmed. The controller may remain held; retry setup or explicitly reset.", exception);
+        }
+        finally { raceSetupLock.Release(); }
     }
 
     private void SerialPortOnDataReceived(object sender, SerialDataReceivedEventArgs e)
@@ -193,6 +281,14 @@ public sealed class DragSerialClient : IDisposable
         if (ProtocolMessage.TryParse(line, out var message, out var error))
         {
             UpdateControllerPresence(message!);
+            if (message!.Type is "EVENT" or "RESULT" &&
+                message.Parts.Count >= 5 && message.Parts[^4] == "SEQ" &&
+                uint.TryParse(message.Parts[^3], out var sequence))
+            {
+                if (lastRaceSequence is uint previous && sequence != unchecked(previous + 1))
+                    ReportReceiveError($"Controller event/result sequence gap ({previous} to {sequence}).");
+                lastRaceSequence = sequence;
+            }
             if (!IsDuplicateTreeEvent(line, message!))
             {
                 MessageReceived?.Invoke(this, message!);
@@ -267,6 +363,7 @@ public sealed class DragSerialClient : IDisposable
         port.DataReceived -= SerialPortOnDataReceived;
         var portName = port.PortName;
         Volatile.Write(ref serialPort, null);
+        Interlocked.Increment(ref connectionGeneration);
         receiveQueue?.Dispose();
         receiveQueue = null;
         if (port.IsOpen)
@@ -279,6 +376,7 @@ public sealed class DragSerialClient : IDisposable
         LastHeartbeatReceivedAt = null;
         Volatile.Write(ref currentControllerIdentity, null);
         lastTreeEventSignature = null;
+        lastRaceSequence = null;
         lastTreeEventAtMs = 0;
         log.Info($"serial port closed on {portName}");
     }

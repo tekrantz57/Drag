@@ -64,15 +64,33 @@ int main() {
   treeMode = TreeMode::Full;
   treeState = TreeState::RaceActive;
   raceEpochUs = 0;
+  edge(0, FinishSensor, true, 1600000);
+  edge(0, FinishSensor, false, 1600040);
   edge(0, StageSensor, false, 1600123);
-  timeUs(1601000);
-  scanSensors(testTimeMs);
-  assert(sensors[0][StageSensor].isBlocked());
   timeUs(1603000);
   scanSensors(testTimeMs);
   updateLaneRace(0);
   assert(lanes[0].launched && lanes[0].launchedAtUs == 1600123);
   assert(lanes[0].reactionUs == 100123);
+  assert(!lanes[0].finished);
+
+  // A downstream pulse after physical launch but before 2 ms qualification survives.
+  resetTest(RaceMode::HeadsUp);
+  stage(true);
+  treeMode = TreeMode::Full;
+  treeState = TreeState::RaceActive;
+  raceEpochUs = 0;
+  edge(0, StageSensor, false, 1600123);
+  edge(0, FinishSensor, true, 1600600);
+  edge(0, FinishSensor, false, 1600640);
+  timeUs(1601000);
+  scanSensors(testTimeMs);
+  updateLaneRace(0);
+  assert(!lanes[0].launched && !lanes[0].finished);
+  timeUs(1603000);
+  scanSensors(testTimeMs);
+  updateLaneRace(0);
+  assert(lanes[0].launched && lanes[0].finished && lanes[0].elapsedUs == 477);
 
   // A sub-2 ms stage pulse is visible diagnostically but not accepted as staging.
   stage(false);
@@ -97,7 +115,7 @@ int main() {
   assert(testInterruptMask == 1);
   testInterruptMask = 0;
   command("IDENTIFY");
-  assert(Serial.output.find("HELLO:DRAG_MC_DUE:0.1.2:PROTO:11:MCU:SAM3X8E") != std::string::npos);
+  assert(Serial.output.find("HELLO:DRAG_MC_DUE:0.1.3:PROTO:12:MCU:SAM3X8E") != std::string::npos);
   // Simulate all 24 disconnected inputs toggling without any main-loop time.
   stage(false);
   for (uint8_t lane = 0; lane < 4; ++lane) {

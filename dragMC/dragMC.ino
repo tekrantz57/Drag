@@ -13,7 +13,7 @@ constexpr uint8_t LIGHTS_PER_LANE = 7;
 constexpr uint8_t SENSORS_PER_LANE = 6;
 constexpr const char* FIRMWARE_NAME = DragBoard::Product;
 constexpr const char* FIRMWARE_VERSION = DragBoard::Version;
-constexpr uint8_t PROTOCOL_VERSION = 11;
+constexpr uint8_t PROTOCOL_VERSION = 12;
 
 enum LightIndex : uint8_t {
   PreStageLight,
@@ -146,6 +146,7 @@ class DebouncedBeamSensor {
   unsigned long blockedAtUs() const { return blockedAtUs_; }
   unsigned long unblockedAtUs() const { return unblockedAtUs_; }
   bool isRawBlocked() const { return rawBlocked_; }
+  unsigned long rawChangedAtUs() const { return rawChangedAtUs_; }
   unsigned long blockedEdgeCount() const { return blockedEdgeCount_; }
   bool hasCompletedRawPulse() const { return hasCompletedRawPulse_; }
   unsigned long lastRawPulseWidthUs() const { return lastRawPulseWidthUs_; }
@@ -197,6 +198,10 @@ struct LaneRace {
   unsigned long speedTrapAtUs = 0;
   unsigned long finishedAtUs = 0;
   unsigned long elapsedUs = 0;
+  unsigned long pendingDownstreamUs[4] = {};
+  uint8_t pendingDownstreamMask = 0;
+  unsigned long pendingLaunchUs = 0;
+  bool pendingLaunch = false;
 };
 
 DebouncedBeamSensor sensors[MAX_LANE_COUNT][SENSORS_PER_LANE];
@@ -248,6 +253,7 @@ unsigned long maximumScanDurationUs = 0;
 bool scanTimingAvailable = false;
 bool lightTestEnabled = false;
 bool raceResultsPending = false;
+bool raceSetupHeld = false;
 uint8_t resultLaneCursor = 0;
 uint8_t resultFieldCursor[MAX_LANE_COUNT] = {};
 uint8_t resultPlaceCursor = 0;
@@ -801,6 +807,28 @@ void updateLaneRace(const uint8_t lane) {
   if (result.fouled || result.finished) return;
 
   DebouncedBeamSensor& stage = sensors[lane][StageSensor];
+  if (!result.launched) {
+    const bool releasePending = stage.isBlocked() && !stage.isRawBlocked();
+    if (releasePending && (!result.pendingLaunch || result.pendingLaunchUs != stage.rawChangedAtUs())) {
+      result.pendingLaunch = true;
+      result.pendingLaunchUs = stage.rawChangedAtUs();
+      result.pendingDownstreamMask = 0;
+    } else if (!releasePending && !stage.becameUnblocked()) {
+      result.pendingLaunch = false;
+      result.pendingDownstreamMask = 0;
+    }
+    if (result.pendingLaunch) {
+      for (uint8_t sensor = Split1Sensor; sensor <= FinishSensor; ++sensor) {
+        const uint8_t bit = 1U << (sensor - Split1Sensor);
+        DebouncedBeamSensor& beam = sensors[lane][sensor];
+        if (!(result.pendingDownstreamMask & bit) && beam.becameBlocked() &&
+            static_cast<int32_t>(beam.blockedAtUs() - result.pendingLaunchUs) >= 0) {
+          result.pendingDownstreamUs[sensor - Split1Sensor] = beam.blockedAtUs();
+          result.pendingDownstreamMask |= bit;
+        }
+      }
+    }
+  }
   if (!result.launched && stage.becameUnblocked()) {
     const unsigned long launchUs = stage.unblockedAtUs();
     const unsigned long scheduledGreenUs =
@@ -827,9 +855,31 @@ void updateLaneRace(const uint8_t lane) {
     result.launched = true;
   }
 
+  if (result.launched && result.pendingLaunch) {
+    for (uint8_t sensor = Split1Sensor; sensor <= FinishSensor; ++sensor) {
+      const uint8_t bit = 1U << (sensor - Split1Sensor);
+      if (!(result.pendingDownstreamMask & bit)) continue;
+      const unsigned long atUs = result.pendingDownstreamUs[sensor - Split1Sensor];
+      if (static_cast<int32_t>(atUs - result.launchedAtUs) < 0) continue;
+      if (sensor == Split1Sensor && laneHasSplitSensors(lane)) {
+        result.split1AtUs = atUs; result.crossedSplit1 = true;
+      } else if (sensor == Split2Sensor && laneHasSplitSensors(lane)) {
+        result.split2AtUs = atUs; result.crossedSplit2 = true;
+      } else if (sensor == SpeedTrapSensor) {
+        result.speedTrapAtUs = atUs; result.crossedSpeedTrap = true;
+      } else if (sensor == FinishSensor) {
+        result.finishedAtUs = atUs; result.finished = true;
+        prepareElapsedResult(lane);
+      }
+    }
+    result.pendingLaunch = false;
+    result.pendingDownstreamMask = 0;
+  }
+
   if (result.launched && laneHasSplitSensors(lane)) {
     DebouncedBeamSensor& split1 = sensors[lane][Split1Sensor];
-    if (!result.crossedSplit1 && split1.becameBlocked()) {
+    if (!result.crossedSplit1 && split1.becameBlocked() &&
+        static_cast<int32_t>(split1.blockedAtUs() - result.launchedAtUs) >= 0) {
       result.split1AtUs = split1.blockedAtUs();
       result.crossedSplit1 = true;
       char message[56];
@@ -840,7 +890,8 @@ void updateLaneRace(const uint8_t lane) {
     }
 
     DebouncedBeamSensor& split2 = sensors[lane][Split2Sensor];
-    if (!result.crossedSplit2 && split2.becameBlocked()) {
+    if (!result.crossedSplit2 && split2.becameBlocked() &&
+        static_cast<int32_t>(split2.blockedAtUs() - result.launchedAtUs) >= 0) {
       result.split2AtUs = split2.blockedAtUs();
       result.crossedSplit2 = true;
       char message[56];
@@ -852,7 +903,8 @@ void updateLaneRace(const uint8_t lane) {
   }
 
   DebouncedBeamSensor& trap = sensors[lane][SpeedTrapSensor];
-  if (!result.crossedSpeedTrap && trap.becameBlocked()) {
+  if (result.launched && !result.crossedSpeedTrap && trap.becameBlocked() &&
+      static_cast<int32_t>(trap.blockedAtUs() - result.launchedAtUs) >= 0) {
     result.speedTrapAtUs = trap.blockedAtUs();
     result.crossedSpeedTrap = true;
     sendLaneEvent(lane, "SPEED_TRAP");
@@ -866,7 +918,8 @@ void updateLaneRace(const uint8_t lane) {
   }
 
   DebouncedBeamSensor& finish = sensors[lane][FinishSensor];
-  if (finish.becameBlocked()) {
+  if (result.launched && finish.becameBlocked() &&
+      static_cast<int32_t>(finish.blockedAtUs() - result.launchedAtUs) >= 0) {
     result.finishedAtUs = finish.blockedAtUs();
     result.finished = true;
     prepareElapsedResult(lane);
@@ -1387,9 +1440,9 @@ int8_t hexValue(const char value) {
 }
 
 bool settingsCanChange() {
-  return treeState == TreeState::WaitingForAllLanes ||
+  return !raceResultsPending && (treeState == TreeState::WaitingForAllLanes ||
          treeState == TreeState::ShowingResults ||
-         treeState == TreeState::WaitingForClear;
+         treeState == TreeState::WaitingForClear);
 }
 
 void processSetCommand(char* line) {
@@ -1640,8 +1693,27 @@ void processCommand(char* line) {
     return;
   }
 
-  if (strcmp_P(line, PSTR("ARM:MANUAL")) == 0 || strcmp_P(line, PSTR("ARM:AUTO")) == 0) {
+  if (strcmp_P(line, PSTR("SETUP:BEGIN")) == 0) {
+    if (!settingsCanChange()) {
+      sendFlashProtocolMessage(PSTR("ERROR:STATE:SETUP"));
+      return;
+    }
+    raceSetupHeld = true;
+    sendFlashProtocolMessage(PSTR("ACK:SETUP:BEGIN"));
+  } else if (strcmp_P(line, PSTR("SETUP:CANCEL")) == 0) {
+    if (!raceSetupHeld || !settingsCanChange()) {
+      sendFlashProtocolMessage(PSTR("ERROR:STATE:SETUP_CANCEL"));
+      return;
+    }
+    // Cancellation leaves the controller disarmed until a fresh ARM or RESET.
+    sendFlashProtocolMessage(PSTR("ACK:SETUP:CANCEL"));
+  } else if (strcmp_P(line, PSTR("ARM:MANUAL")) == 0 || strcmp_P(line, PSTR("ARM:AUTO")) == 0) {
+    if (!settingsCanChange()) {
+      sendFlashProtocolMessage(PSTR("ERROR:STATE:ARM"));
+      return;
+    }
     armSensorCapture();
+    raceSetupHeld = false;
     starterButtonMode = line[4] == 'M';
     stopLightTest(false);
     enterState(TreeState::WaitingForAllLanes, millis());
@@ -1708,6 +1780,7 @@ void processCommand(char* line) {
     resetSensorDiagnostics();
     sendProtocolMessage("ACK:RESET_SENSOR_DIAGNOSTICS");
   } else if (strcmp(line, "RESET") == 0) {
+    raceSetupHeld = false;
     armSensorCapture();
     stopLightTest(false);
     sendProtocolMessage("ACK:RESET");
@@ -1767,6 +1840,7 @@ void updateSerialCommands() {
 }
 
 void updateTree(const unsigned long nowMs) {
+  if (raceSetupHeld) return;
 #ifdef DRAG_DUE_CAPTURE
   if (!dueRaceCaptureArmed && (treeState == TreeState::WaitingForAllLanes ||
       treeState == TreeState::StagingHold || treeState == TreeState::RaceActive)) return;

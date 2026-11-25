@@ -115,6 +115,57 @@ internal static class RegressionTests
             repository.SaveRound(tournament.Id, round);
             var heat = round.Heats.Single();
 
+            foreach (var includePlacements in new[] { false, true })
+            using (var client = new DragSerialClient())
+            using (var runner = new TournamentRunnerForm(tournament, repository, client, 500, "BOTH_BLOCKED",
+                       [], false, "", SpeechBackendMode.None, new TournamentReportExportOptions(false, false)))
+            {
+                typeof(TournamentRunnerForm).GetField("heatArmed", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(runner, true);
+                typeof(TournamentRunnerForm).GetField("heatAcceptEvents", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(runner, true);
+                Invoke(runner, "ProcessMessage", ProtocolMessage.Create("EVENT", "TREE", "BRACKET_START"));
+                var place = 0;
+                foreach (var entry in heat.Entries)
+                {
+                    var lane = entry.LaneNumber.ToString();
+                    Invoke(runner, "ProcessMessage", ProtocolMessage.Create("EVENT", "LANE", lane, "REACTION_US", "1000"));
+                    Invoke(runner, "ProcessMessage", ProtocolMessage.Create("RESULT", "LANE", lane, "ELAPSED_US", "10000000"));
+                    Invoke(runner, "ProcessMessage", ProtocolMessage.Create("RESULT", "LANE", lane, "VALID"));
+                    if (includePlacements)
+                    {
+                        Invoke(runner, "ProcessMessage", ProtocolMessage.Create("RESULT", "PLACE", (++place).ToString(), "LANE", lane));
+                        if (place == 1)
+                            Invoke(runner, "ProcessMessage", ProtocolMessage.Create("RESULT", "WINNER", "LANE", lane));
+                    }
+                }
+                Invoke(runner, "ProcessMessage", ProtocolMessage.Create("EVENT", "TREE", "RACE_COMPLETE"));
+                Check(Field(runner, "phase").ToString() == (includePlacements ? "ResultsReady" : "Interrupted"),
+                    "A controller heat was not classified according to its placement frames.");
+                Check(((Button)Field(runner, "confirmButton")).Enabled == includePlacements,
+                    "Confirmation did not match result completeness.");
+            }
+
+            using (var client = new DragSerialClient())
+            using (var practice = new PassResultsForm(client, false, "", SpeechBackendMode.None))
+            {
+                practice.BeginPass([1], []);
+                practice.CheckControllerConnection();
+                Check((bool)Field(practice, "passInterrupted"), "A disconnected practice pass stayed active.");
+                practice.ProcessMessages([ProtocolMessage.Create("EVENT", "TREE", "RACE_COMPLETE")]);
+                Check(!((Button)Field(practice, "finishButton")).Enabled, "An interrupted practice pass accepted late completion.");
+            }
+
+            using (var client = new DragSerialClient())
+            {
+                var errors = new List<string>();
+                client.ProtocolError += (_, error) => errors.Add(error);
+                foreach (var sequence in new[] { uint.MaxValue, 0u, 2u })
+                    Invoke(client, "ProcessReceivedLine",
+                        ProtocolMessage.Create("RESULT", "LANE", "1", "VALID", "SEQ", sequence.ToString(), "MS", "5").Encode());
+                Check(errors.Count == 1 && errors[0].Contains("(0 to 2)"), "Sequence loss or rollover was misclassified.");
+            }
+
             using (var client = new DragSerialClient())
             using (var runner = new TournamentRunnerForm(tournament, repository, client, 500, "BOTH_BLOCKED",
                        [], false, "", SpeechBackendMode.None, new TournamentReportExportOptions(false, false)))

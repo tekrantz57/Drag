@@ -88,6 +88,7 @@ class BeamSensor {
     }
     bool changed = value.block || value.unblock || edges_ != value.edges || raw_ != value.raw;
     raw_ = value.raw;
+    lastRawChangedUs_ = value.changedUs;
     edges_ = value.edges;
     widthUs_ = value.widthUs;
     hasPulse_ = value.pulseAvailable;
@@ -129,6 +130,7 @@ class BeamSensor {
   unsigned long blockedAtUs() const { return blockedAtUs_; }
   unsigned long unblockedAtUs() const { return unblockedAtUs_; }
   bool isRawBlocked() const { return raw_; }
+  unsigned long rawChangedAtUs() const { return lastRawChangedUs_; }
   unsigned long blockedEdgeCount() const { return edges_; }
   bool hasCompletedRawPulse() const { return hasPulse_; }
   unsigned long lastRawPulseWidthUs() const { return widthUs_; }
@@ -181,6 +183,7 @@ class BeamSensor {
   bool noiseReported_ = false;
   bool raw_ = false, blocked_ = false, becameBlocked_ = false, becameUnblocked_ = false, hasPulse_ = false;
   uint32_t blockedAtUs_ = 0, unblockedAtUs_ = 0, edges_ = 0, widthUs_ = 0;
+  uint32_t lastRawChangedUs_ = 0;
 };
 
 BeamSensor* BeamSensor::instances_[66] = {};

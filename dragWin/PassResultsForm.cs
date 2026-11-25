@@ -35,6 +35,11 @@ public sealed class PassResultsForm : Form
         Enabled = false
     };
     private bool currentPassSimulated;
+    private bool passInterrupted;
+    private bool passStarted;
+    private volatile bool passAcceptEvents = true;
+    private int passConnectionGeneration;
+    private DateTimeOffset passArmedAt;
     private readonly Button finishButton = new() { Text = "Last Pass", AutoSize = true, Enabled = false };
     private PassFinishResult? finishResult;
     private PassFinishForm? finishForm;
@@ -140,7 +145,12 @@ public sealed class PassResultsForm : Form
         CancelButton = closeButton;
 
         client.MessageReceived += ClientOnMessageReceived;
-        FormClosed += (_, _) => client.MessageReceived -= ClientOnMessageReceived;
+        client.ProtocolError += ClientOnProtocolError;
+        FormClosed += (_, _) =>
+        {
+            client.MessageReceived -= ClientOnMessageReceived;
+            client.ProtocolError -= ClientOnProtocolError;
+        };
     }
 
     public void BeginPass(
@@ -161,6 +171,11 @@ public sealed class PassResultsForm : Form
         finishButton.Enabled = false;
         passDials = dialMilliseconds?.ToDictionary(pair => pair.Key, pair => pair.Value);
         currentPassSimulated = simulated;
+        passInterrupted = false;
+        passStarted = false;
+        passAcceptEvents = true;
+        passConnectionGeneration = client.ConnectionGeneration;
+        passArmedAt = DateTimeOffset.Now;
         startTreeButton.Enabled = false;
         currentResults.Clear();
         passResultAnnounced = false;
@@ -210,7 +225,7 @@ public sealed class PassResultsForm : Form
     public void UpdateTreeStartState(bool manualMode, bool canStart)
     {
         startTreeButton.Visible = manualMode && passNumber > 0 && !currentPassSimulated;
-        startTreeButton.Enabled = manualMode && passNumber > 0 && !currentPassSimulated && canStart;
+        startTreeButton.Enabled = manualMode && passNumber > 0 && !currentPassSimulated && !passInterrupted && canStart;
     }
 
     public void ProcessMessages(IEnumerable<ProtocolMessage> messages)
@@ -232,7 +247,7 @@ public sealed class PassResultsForm : Form
 
     private void ClientOnMessageReceived(object? sender, ProtocolMessage message)
     {
-        if (message.Type is not ("EVENT" or "RESULT") ||
+        if (message.Type is not ("EVENT" or "RESULT" or "ERROR" or "HEARTBEAT" or "ACK") ||
             IsDisposed || !IsHandleCreated)
         {
             return;
@@ -241,8 +256,60 @@ public sealed class PassResultsForm : Form
         BeginInvoke(() => ProcessMessage(message));
     }
 
+    private void ClientOnProtocolError(object? sender, string error)
+    {
+        if (!IsDisposed && IsHandleCreated)
+            BeginInvoke(() => InterruptPass(error));
+    }
+
+    internal void CheckControllerConnection()
+    {
+        if (IsDisposed || !HasActiveControllerPass()) return;
+        if (!client.IsConnected || client.ConnectionGeneration != passConnectionGeneration ||
+            DateTimeOffset.Now - (client.LastFrameReceivedAt ?? passArmedAt) > TimeSpan.FromSeconds(100))
+            InterruptPass("Controller connection lost.");
+    }
+
+    private bool HasActiveControllerPass() => !currentPassSimulated && !passInterrupted &&
+        currentResults.Values.Any(result => !result.Complete);
+
+    private void InterruptPass(string reason)
+    {
+        if (!HasActiveControllerPass()) return;
+        passInterrupted = true;
+        startTreeButton.Enabled = false;
+        sessionSummary.Text = $"Pass interrupted: {reason}";
+        foreach (var result in currentResults.Values)
+            result.Row.Cells["Outcome"].Value = "Interrupted";
+    }
+
+    internal void PrepareForArm() => passAcceptEvents = false;
+    internal void AcceptArmEvents() => passAcceptEvents = true;
+    internal void SetupFailed(string reason) => InterruptPass(reason);
+
     private void ProcessMessage(ProtocolMessage message)
     {
+        if (HasActiveControllerPass() && client.ConnectionGeneration != passConnectionGeneration)
+            InterruptPass("Controller connection changed.");
+        if (passInterrupted) return;
+        if (!passAcceptEvents && message.Type is "EVENT" or "RESULT") return;
+        if (message.Type == "ERROR" && message.Parts.Count > 1 &&
+            message.Parts[1] is "SERIAL_QUEUE_DROPPED" or "SENSOR_CAPTURE_NOISE" ||
+            message.Type == "HEARTBEAT" && message.Parts.Contains("WAITING_FOR_CLEAR"))
+        {
+            InterruptPass(message.Type == "ERROR" ? string.Join(':', message.Parts) :
+                "Controller ended the pass without delivering complete results.");
+            return;
+        }
+        if (message.Parts.Count == 2 && message.Type == "ACK" && message.Parts[1] == "RESET")
+            InterruptPass("Controller reset during the pass.");
+        if (message.Type == "EVENT" && message.Parts.Count >= 3 && message.Parts[1] == "TREE")
+        {
+            if (message.Parts[2] is "BRACKET_START" or "HEADS_UP_START") passStarted = true;
+            if (message.Parts[2] == "WAITING_FOR_CLEAR")
+                InterruptPass("Controller ended the pass without delivering complete results.");
+        }
+        if (passInterrupted) return;
         if (message.Parts.Count >= 4 &&
             message.Parts[1] == "LANE" &&
             int.TryParse(message.Parts[2], out var lane) &&
@@ -342,6 +409,12 @@ public sealed class PassResultsForm : Form
         if (message.Type == "EVENT" && message.Parts.Count >= 3 &&
             message.Parts[1] == "TREE" && message.Parts[2] == "RACE_COMPLETE" && currentResults.Count > 0)
         {
+            if (!currentPassSimulated && (!passStarted ||
+                currentResults.Values.Any(result => !result.Fouled && !result.DidNotFinish && !result.ElapsedUs.HasValue)))
+            {
+                InterruptPass("Missing or inconsistent lane results.");
+                return;
+            }
             foreach (var laneResult in currentResults.Values)
             {
                 laneResult.Complete = true;
@@ -455,7 +528,7 @@ public sealed class PassResultsForm : Form
 
     private void MarkIncompleteRows()
     {
-        foreach (var result in currentResults.Values.Where(result => !result.Complete))
+        foreach (var result in currentResults.Values.Where(result => !result.Complete && !passInterrupted))
         {
             result.Row.Cells["Outcome"].Value = "Incomplete";
             result.Row.DefaultCellStyle.BackColor = Color.FromArgb(245, 246, 247);
