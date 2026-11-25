@@ -44,6 +44,15 @@ class Renderer {
         if (bits[row*3+col] == '1') pixel(x+i*4+col, y+row, c);
     }
   }
+  void outcome(int x, const char* label, uint16_t color) {
+    const int count = static_cast<int>(strlen(label));
+    const int top = (64 - (count * 10 + (count - 1) * 2)) / 2;
+    for (int i=0; i<count; ++i) {
+      const char* bits = glyph(label[i]);
+      for (int row=0; row<5; ++row) for (int col=0; col<3; ++col)
+        if (bits[row*3+col] == '1') rect(x+5+col*2,top+i*12+row*2,2,2,color);
+    }
+  }
   void draw(const State& state, int testPattern = -1) {
     const uint16_t black = display_.color565(0,0,0), white = display_.color565(255,255,255);
     const uint16_t amber = display_.color565(255,100,0), red = display_.color565(255,0,0);
@@ -66,20 +75,21 @@ class Renderer {
       const Lane& lane=state.lane[i]; const int x=i*16;
       if (lane.signal == Signal::Go || lane.signal == Signal::Foul) {
         rect(x,0,16,64,lane.signal == Signal::Go ? green : red);
-        if (state.outcomeText) text(x+1,29,lane.signal == Signal::Go ? "GO" : "FOUL",black);
+        if (state.outcomeText) outcome(x,lane.signal == Signal::Go ? "GO" : "FOUL",black);
       } else {
         if (state.laneNumbers) { char label[] = {static_cast<char>('1'+i), '\0'}; text(x+6,0,label,white); }
-        if (lane.pre) rect(x+3,8,10,3,white);
-        if (lane.stage) rect(x+3,13,10,3,white);
+        if (lane.pre) circle(x+8,9,2,white);
+        if (lane.stage) circle(x+8,14,2,white);
         const int which = lane.signal == Signal::Amber1 ? 0 : lane.signal == Signal::Amber2 ? 1 : lane.signal == Signal::Amber3 ? 2 : -1;
-        if (which >= 0) circle(x+8, 24+which*15, 6, amber);
+        for (int light=0; light<=which; ++light) circle(x+8, 24+light*15, 6, amber);
         if (lane.signal == Signal::Idle && lane.idle[0] && !(state.timing && lane.rt[0])) text(x+1,56,lane.idle,white);
       }
       const uint16_t ink = lane.signal == Signal::Go || lane.signal == Signal::Foul ? black : white;
       const bool showAnnotations = lane.signal == Signal::Idle || lane.signal == Signal::Go || lane.signal == Signal::Foul;
-      if (showAnnotations && lane.signal != Signal::Foul && lane.win) text(x+2,43,"WIN",ink);
-      if (showAnnotations && state.timing && lane.rt[0]) { text(x+1,49,"RT",ink); text(x+1,55,lane.rt,ink); }
-      if (showAnnotations && state.timing && lane.et[0]) { text(x+1,17,"ET",ink); text(x+1,23,lane.et,ink); }
+      const bool largeOutcome = state.outcomeText && (lane.signal == Signal::Go || lane.signal == Signal::Foul);
+      if (showAnnotations && !largeOutcome && lane.signal != Signal::Foul && lane.win) text(x+2,43,"WIN",ink);
+      if (showAnnotations && !largeOutcome && state.timing && lane.rt[0]) { text(x+1,49,"RT",ink); text(x+1,55,lane.rt,ink); }
+      if (showAnnotations && !largeOutcome && state.timing && lane.et[0]) { text(x+1,17,"ET",ink); text(x+1,23,lane.et,ink); }
     }
   }
  private: MatrixPanel_I2S_DMA& display_;
