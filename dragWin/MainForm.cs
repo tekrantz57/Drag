@@ -200,7 +200,7 @@ public sealed class MainForm : Form
         Text = $"Drag Strip Controller {displayVersion}";
         if (demoMode) Text += " - Demo";
         versionLabel.Text = displayVersion;
-        MinimumSize = new Size(900, 430);
+        MinimumSize = new Size(900, 500);
         Size = new Size(1100, 500);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = SystemColors.Window;

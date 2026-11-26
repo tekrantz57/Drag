@@ -158,6 +158,8 @@ internal static class FirmwareAvailabilityTests
                         main.Size = size;
                         banner.SetAvailability(update, true, "");
                         Application.DoEvents();
+                        Verify(main.Height >= main.MinimumSize.Height,
+                            "Main window allowed resizing below its minimum height.");
                         foreach (var field in new[] { "startPracticeButton", "runTournamentButton" })
                         {
                             var action = (Control)typeof(MainForm).GetField(field, flags)!.GetValue(main)!;
