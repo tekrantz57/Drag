@@ -23,8 +23,13 @@ internal static class PracticeUiTests
         try
         {
             var repository = new RaceRepository(Path.Combine(root, "test.db"), Path.Combine(root, "backups"));
-            var settings = new AppSettings { RaceMode = "BRACKET", PracticeLanes = [1],
-                DialSeconds = [1.234M, 2M, 3M, 4M], VoiceAnnouncementsEnabled = false };
+            var settings = new AppSettings
+            {
+                RaceMode = "BRACKET",
+                PracticeLanes = [1],
+                DialSeconds = [1.234M, 2M, 3M, 4M],
+                VoiceAnnouncementsEnabled = false
+            };
             using var main = new MainForm(true, repository, settings);
             main.StartPosition = FormStartPosition.Manual;
             main.Location = new Point(-2500, 0);

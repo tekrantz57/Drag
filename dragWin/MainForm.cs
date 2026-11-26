@@ -959,8 +959,12 @@ public sealed class MainForm : Form
             };
             practiceDialInputs[lane] = new NumericUpDown
             {
-                DecimalPlaces = 3, Increment = 0.001M, Minimum = 0.100M,
-                Maximum = 60.000M, Value = 10.000M, Width = 84,
+                DecimalPlaces = 3,
+                Increment = 0.001M,
+                Minimum = 0.100M,
+                Maximum = 60.000M,
+                Value = 10.000M,
+                Width = 84,
                 AccessibleName = $"Lane {lane + 1} practice dial-in"
             };
         }

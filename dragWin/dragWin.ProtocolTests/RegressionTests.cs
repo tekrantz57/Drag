@@ -116,35 +116,35 @@ internal static class RegressionTests
             var heat = round.Heats.Single();
 
             foreach (var includePlacements in new[] { false, true })
-            using (var client = new DragSerialClient())
-            using (var runner = new TournamentRunnerForm(tournament, repository, client, 500, "BOTH_BLOCKED",
-                       [], false, "", SpeechBackendMode.None, new TournamentReportExportOptions(false, false)))
-            {
-                typeof(TournamentRunnerForm).GetField("heatArmed", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .SetValue(runner, true);
-                typeof(TournamentRunnerForm).GetField("heatAcceptEvents", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .SetValue(runner, true);
-                Invoke(runner, "ProcessMessage", ProtocolMessage.Create("EVENT", "TREE", "BRACKET_START"));
-                var place = 0;
-                foreach (var entry in heat.Entries)
+                using (var client = new DragSerialClient())
+                using (var runner = new TournamentRunnerForm(tournament, repository, client, 500, "BOTH_BLOCKED",
+                           [], false, "", SpeechBackendMode.None, new TournamentReportExportOptions(false, false)))
                 {
-                    var lane = entry.LaneNumber.ToString();
-                    Invoke(runner, "ProcessMessage", ProtocolMessage.Create("EVENT", "LANE", lane, "REACTION_US", "1000"));
-                    Invoke(runner, "ProcessMessage", ProtocolMessage.Create("RESULT", "LANE", lane, "ELAPSED_US", "10000000"));
-                    Invoke(runner, "ProcessMessage", ProtocolMessage.Create("RESULT", "LANE", lane, "VALID"));
-                    if (includePlacements)
+                    typeof(TournamentRunnerForm).GetField("heatArmed", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .SetValue(runner, true);
+                    typeof(TournamentRunnerForm).GetField("heatAcceptEvents", BindingFlags.Instance | BindingFlags.NonPublic)!
+                        .SetValue(runner, true);
+                    Invoke(runner, "ProcessMessage", ProtocolMessage.Create("EVENT", "TREE", "BRACKET_START"));
+                    var place = 0;
+                    foreach (var entry in heat.Entries)
                     {
-                        Invoke(runner, "ProcessMessage", ProtocolMessage.Create("RESULT", "PLACE", (++place).ToString(), "LANE", lane));
-                        if (place == 1)
-                            Invoke(runner, "ProcessMessage", ProtocolMessage.Create("RESULT", "WINNER", "LANE", lane));
+                        var lane = entry.LaneNumber.ToString();
+                        Invoke(runner, "ProcessMessage", ProtocolMessage.Create("EVENT", "LANE", lane, "REACTION_US", "1000"));
+                        Invoke(runner, "ProcessMessage", ProtocolMessage.Create("RESULT", "LANE", lane, "ELAPSED_US", "10000000"));
+                        Invoke(runner, "ProcessMessage", ProtocolMessage.Create("RESULT", "LANE", lane, "VALID"));
+                        if (includePlacements)
+                        {
+                            Invoke(runner, "ProcessMessage", ProtocolMessage.Create("RESULT", "PLACE", (++place).ToString(), "LANE", lane));
+                            if (place == 1)
+                                Invoke(runner, "ProcessMessage", ProtocolMessage.Create("RESULT", "WINNER", "LANE", lane));
+                        }
                     }
+                    Invoke(runner, "ProcessMessage", ProtocolMessage.Create("EVENT", "TREE", "RACE_COMPLETE"));
+                    Check(Field(runner, "phase").ToString() == (includePlacements ? "ResultsReady" : "Interrupted"),
+                        "A controller heat was not classified according to its placement frames.");
+                    Check(((Button)Field(runner, "confirmButton")).Enabled == includePlacements,
+                        "Confirmation did not match result completeness.");
                 }
-                Invoke(runner, "ProcessMessage", ProtocolMessage.Create("EVENT", "TREE", "RACE_COMPLETE"));
-                Check(Field(runner, "phase").ToString() == (includePlacements ? "ResultsReady" : "Interrupted"),
-                    "A controller heat was not classified according to its placement frames.");
-                Check(((Button)Field(runner, "confirmButton")).Enabled == includePlacements,
-                    "Confirmation did not match result completeness.");
-            }
 
             using (var client = new DragSerialClient())
             using (var practice = new PassResultsForm(client, false, "", SpeechBackendMode.None))
