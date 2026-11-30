@@ -21,7 +21,7 @@ void help() {
   Serial.println(F("DragTreePanelTest: 115200 baud, newline; bench display only"));
   Serial.println(F("STATUS | RESET | LANE n CLEAR | LANE n PRESTAGE ON/OFF | LANE n STAGE ON/OFF"));
   Serial.println(F("LANE n AMBER 1/2/3 | LANE n GO/FOUL/WIN | LANE n RT/ET/IDLE text"));
-  Serial.println(F("MODE NUMBERS/TEXT/TIMING ON/OFF | BRIGHTNESS 0..255 | DEMO | TEST | STOP"));
+  Serial.println(F("MODE NUMBERS/TEXT/TIMING/ANIMATIONS ON/OFF | BRIGHTNESS 0..255 | DEMO | TEST | STOP"));
   Serial.println(F("RT/ET/IDLE text: up to 4 supported characters; '-' clears. CLEAR or RESET releases a foul."));
 }
 
@@ -79,6 +79,7 @@ void command(char* line) {
     if (!strcmp(tokens[1],"NUMBERS")) tree.laneNumbers=value;
     else if (!strcmp(tokens[1],"TEXT")) tree.outcomeText=value;
     else if (!strcmp(tokens[1],"TIMING")) tree.timing=value;
+    else if (!strcmp(tokens[1],"ANIMATIONS") || !strcmp(tokens[1],"DRIPS")) tree.animations=value;
     else { Serial.println(F("ERROR unknown mode")); return; }
     tree.dirty=true; Serial.println(F("OK mode")); return;
   }
@@ -92,8 +93,11 @@ void command(char* line) {
     } else if (count==4 && !strcmp(tokens[2],"AMBER") && strlen(tokens[3])==1 && tokens[3][0]>='1' && tokens[3][0]<='3') {
       cancelSequence(); tree.setSignal(n,static_cast<Signal>(static_cast<int>(Signal::Amber1)+tokens[3][0]-'1'));
     } else if (count==3 && (!strcmp(tokens[2],"GO") || !strcmp(tokens[2],"FOUL"))) {
-      cancelSequence(); tree.setSignal(n,!strcmp(tokens[2],"GO") ? Signal::Go : Signal::Foul);
-    } else if (count==3 && !strcmp(tokens[2],"WIN")) { cancelSequence(); lane.win=true;
+      cancelSequence(); tree.setSignal(n,!strcmp(tokens[2],"GO") ? Signal::Go : Signal::Foul, millis());
+    } else if (count==3 && !strcmp(tokens[2],"WIN")) {
+      cancelSequence();
+      for (auto& other : tree.lane) other.win=false;
+      lane.win=true;
     } else if (count==4 && (!strcmp(tokens[2],"RT") || !strcmp(tokens[2],"ET") || !strcmp(tokens[2],"IDLE")) && validText(tokens[3])) {
       cancelSequence(); char* target=!strcmp(tokens[2],"RT") ? lane.rt : !strcmp(tokens[2],"ET") ? lane.et : lane.idle;
       if (!strcmp(tokens[3],"-")) target[0]='\0'; else { strncpy(target,tokens[3],4); target[4]='\0'; }
@@ -129,9 +133,9 @@ void advanceSequence(uint32_t now) {
     case 0: tree.lane[0].pre=tree.lane[1].pre=true; break;
     case 1: tree.lane[0].stage=tree.lane[1].stage=true; break;
     case 2: tree.setSignal(0,Signal::Amber1); tree.setSignal(1,Signal::Amber1); break;
-    case 3: tree.setSignal(0,Signal::Amber2); tree.setSignal(1,Signal::Foul); break;
+    case 3: tree.setSignal(0,Signal::Amber2); tree.setSignal(1,Signal::Foul, now); break;
     case 4: tree.setSignal(0,Signal::Amber3); break;
-    case 5: tree.setSignal(0,Signal::Go); demoRunning=false; break;
+    case 5: tree.setSignal(0,Signal::Go); tree.lane[0].win=true; demoRunning=false; break;
   }
   tree.dirty=true;
 }
@@ -149,11 +153,24 @@ void loop() {
   readSerial();
   const uint32_t now=millis();
   advanceSequence(now);
+  if (!testRunning) {
+    for (const auto& lane : tree.lane) {
+      if ((tree.animations && lane.signal == Signal::Foul && now - lane.foulAtMs >= 500 &&
+           !lane.foulStampDisplayed) ||
+          (tree.animations && lane.signal == Signal::Go && lane.win && now - lastFlipAt >= 250)) {
+        tree.dirty = true;
+        break;
+      }
+    }
+  }
   // Leave time for at least one scan frame after a buffer flip.
   const uint32_t frameWait = panel && panel->calculated_refresh_rate > 0
       ? 1000UL / static_cast<uint32_t>(panel->calculated_refresh_rate) + 1 : 50;
   if (renderer && tree.dirty && now-lastFlipAt>=frameWait) {
-    renderer->draw(tree,testRunning ? testStep : -1);
+    renderer->draw(tree,testRunning ? testStep : -1,now);
     panel->flipDMABuffer(); lastFlipAt=now; tree.dirty=false;
+    if (!testRunning && tree.animations)
+      for (auto& lane : tree.lane)
+        if (lane.signal == Signal::Foul && now-lane.foulAtMs >= 500) lane.foulStampDisplayed=true;
   }
 }

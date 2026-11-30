@@ -11,6 +11,21 @@ development builds.
 Self-contained Windows x64 and ARM64 ZIPs include a no-controller demo launcher.
 See `TRY_DEMO.md`; four-lane physical validation is still pending.
 
+## Current Source
+
+- DragMC Mega 0.6.11 and experimental Due 0.1.3 use protocol 12. Current
+  DragWin requires protocol 12 for hardware practice and tournament arming.
+  Setup is acknowledged and held until ARM; incomplete or interrupted results
+  cannot be confirmed for tournament advancement. Finish and downstream timing
+  require a qualified launch, with pulses during qualification retained.
+  Host regressions and firmware builds pass; controller-to-DragWin end-to-end
+  testing of these changes remains outstanding. These are not in beta.2.
+- The standalone HUB75 tree prototype has been demonstrated on one physical
+  Waveshare panel. Its newer non-pro one-amber-at-a-time display, winner flag,
+  and optional purple foul X have host tests; record physical verification of
+  the latest revisions separately. Dual-panel chaining and race-controller
+  integration, including visible-light timing, remain unverified.
+
 ## Completed
 
 - Experimental Due target in the shared `dragMC` sketch: up to 24 CHANGE-interrupt
@@ -51,11 +66,13 @@ See `TRY_DEMO.md`; four-lane physical validation is still pending.
 - The firmware 0.6.7 / protocol 10 change removes speed-trap and finish
   qualification delay, latches the first sampled raw edge, and records requested
   scan-gap/duration diagnostics. Short-pulse, chatter, and unchanged-staging
-  host tests pass. This is not yet physically validated or in beta.2 downloads.
+  host tests pass. Subsequent venue passes were reported after correcting the
+  finish wiring, but at-speed capture remains unqualified. Not in beta.2.
 
 - Current source adds optional, saved Starter Button mode for practice and
   tournament heats, with controller-enforced staging, staged delay, and stale-click
-  rejection. Requires DragMC 0.6.6 / protocol 9; not included in beta.2 downloads.
+  rejection. The feature originated in protocol 9; current hardware arming
+  requires protocol 12 as described above. Not included in beta.2 downloads.
   Host state-machine and Windows regression tests pass. October 21: the operator
   reported that both practice-window and tournament starter buttons work as
   intended. This validates those workflows, not at-speed sensor capture.
@@ -92,20 +109,23 @@ See `TRY_DEMO.md`; four-lane physical validation is still pending.
 ## Physical Limitation
 
 The 3/4-inch deck initially left the optical path below the guide flag. As of
-October 19, four lane 1 sensors are installed and detect the actual car guide
-flag during slow tests. Powered passes are not yet reliable: short finish pulses
-were rejected by the previous 2 ms qualification and the physical speed-trap
-signal missed raw detection. Wiring-swap tests localized the missed signal to
-the physical speed-trap sensor/signal rather than a particular Mega input;
-mounting and capture-timing investigation remain necessary. The operator restored
-A2/A3 to their normal wiring before leaving the venue. No definitive
-optical-versus-polling cause is established.
-Lanes 2-4 remain unwired and show floating-input activity. The venue owner has
-ruled out routing; preserve alignment and guide clearance in the chosen mounts.
+October 19 tests found missed pulses and insufficient guide-flag clearance at
+some sensor positions; A2/A3 were restored to their normal wiring. Later tests
+revealed a misconnected finish wire. After correction, the operator reported
+ten passes with one legitimate red light and nine clean passes, followed by a
+faster-car pass. Some light-colored guide flags required black marker to trigger
+the sensors. These observations do not establish accuracy or maximum speed.
+On November 28 the venue owner rewired six sensors for one lane, but they were
+not yet installed under the track. Other lanes were previously unwired; verify
+their present state before testing. The owner has ruled out routing; preserve
+alignment and guide clearance in the chosen mounts.
 
 ## Still Pending
 
-- Moving-car pulse-width and repeated-pass testing after the optical-height fix.
+- Install the rewired six-sensor lane, verify levels and alignment, then repeat
+  moving-car pulse-width and pass testing, including guide-flag colors.
+- End-to-end protocol 12 practice and tournament arming, interruption, recovery,
+  and result validation with actual controllers.
 - Installation and physical validation of both optional interval timers.
 - Complete lanes 2 through 4 wiring and simultaneous multi-lane testing.
 - Final speed-trap distance measurement and speed verification.
@@ -119,6 +139,7 @@ ruled out routing; preserve alignment and guide clearance in the chosen mounts.
   YATSS helper protocol and Piper model caching have been verified on ARM64
   Wine 11.
 
-The current Mega firmware uses approximately 82 percent of its 8 KB SRAM
-(6,760 bytes, leaving 1,432 bytes for local variables, firmware 0.6.8 shared-sketch build).
+The Mega 0.6.11 build used approximately 83 percent of its 8 KB SRAM
+(6,856 bytes, leaving 1,336 bytes for stack and local variables). Build
+configuration and later code changes can affect this figure.
 Reassess memory after all 24 sensor inputs are installed and exercised.

@@ -8,7 +8,7 @@ and result delivery are shared. `BoardProfile.h` supplies the pin map and identi
 `DueBeamSensor.h` supplies Due-only sensor interrupt capture. The Mega retains
 its polling implementation and original pin assignments.
 
-The Due build identifies as `DRAG_MC_DUE`, version `0.1.2`, protocol `11`, MCU
+The current Due source identifies as `DRAG_MC_DUE`, version `0.1.3`, protocol `12`, MCU
 `SAM3X8E`. It is an experimental bench port, not a qualified race timer. A
 successful compile and simulated interrupt tests do not establish physical
 accuracy, minimum detectable pulse width, electrical compatibility, or four-lane
@@ -89,6 +89,9 @@ for accepted transitions. Unlike the Mega, Due interval timers have no 2 ms
 qualification delay. ISR timestamps reflect interrupt service time, not hardware
 input-capture latches; interrupt latency, simultaneous edges, sensor filtering,
 and main-loop Tree scheduling still require measurement.
+Current race logic retains downstream crossings seen while a stage release is
+being qualified and accepts only those at or after a qualified launch. This
+behavior has host coverage but still needs end-to-end hardware validation.
 
 Read Scan Timing continues to measure main-loop scan-start spacing and snapshot
 duration. On the Due it is **not** a measurement of ISR capture latency.
@@ -117,8 +120,10 @@ duration. On the Due it is **not** a measurement of ISR capture latency.
   all lanes' installed sensors. Older firmware does not support physical scope
   selection; DragWin shows its legacy all-lane behavior and disables checkboxes.
 
-The Mega keeps polling all inputs; its protocol 11 update limits diagnostic
-traffic to the selected lanes, not physical input sampling.
+During an active race with Sensor Test closed, current Mega firmware skips
+inactive lanes and uninstalled intervals; otherwise it polls the broader input
+set. Protocol 11 also limits diagnostic traffic by selected lane. The Due
+physically detaches interrupts outside its capture scope.
 
 ## Build and upload
 
@@ -164,7 +169,8 @@ moving-car timing or simultaneous four-lane capture performance.
    meter. Ensure other inputs in the selected lane are held at a defined clear
    level; unselected lanes can remain disconnected with interrupts off.
 2. Upload the Due-target build only when ready, then connect DragWin and verify
-   `DRAG_MC_DUE`, version 0.1.2, protocol 11, MCU SAM3X8E in the serial log.
+   `DRAG_MC_DUE`, version 0.1.3, protocol 12, MCU SAM3X8E in the serial log
+   when testing the current source.
 3. Use Sensor Test, reset counts, and verify repeated blocks and clears on each
    connected input. Record pulse counts and widths. The meter cannot qualify
    short pulses; use repeated physical tests and, eventually, reference timing.

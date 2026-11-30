@@ -46,14 +46,14 @@ class Renderer {
   }
   void outcome(int x, const char* label, uint16_t color) {
     const int count = static_cast<int>(strlen(label));
-    const int top = (64 - (count * 10 + (count - 1) * 2)) / 2;
+    const int top = count == 4 ? 17 : (64 - (count * 10 + (count - 1) * 2)) / 2;
     for (int i=0; i<count; ++i) {
       const char* bits = glyph(label[i]);
       for (int row=0; row<5; ++row) for (int col=0; col<3; ++col)
         if (bits[row*3+col] == '1') rect(x+5+col*2,top+i*12+row*2,2,2,color);
     }
   }
-  void draw(const State& state, int testPattern = -1) {
+  void draw(const State& state, int testPattern = -1, uint32_t nowMs = 0) {
     const uint16_t black = display_.color565(0,0,0), white = display_.color565(255,255,255);
     const uint16_t amber = display_.color565(255,100,0), red = display_.color565(255,0,0);
     const uint16_t green = display_.color565(0,255,0), blue = display_.color565(0,0,255);
@@ -75,13 +75,31 @@ class Renderer {
       const Lane& lane=state.lane[i]; const int x=i*16;
       if (lane.signal == Signal::Go || lane.signal == Signal::Foul) {
         rect(x,0,16,64,lane.signal == Signal::Go ? green : red);
+        if (lane.signal == Signal::Foul && state.animations) {
+          const uint32_t age = nowMs - lane.foulAtMs;
+          if (age >= 500) {
+            const uint16_t purple = display_.color565(96,0,128);
+            for (int y=0; y<10; ++y) {
+              rect(x+2+y,3+y,2,1,purple);
+              rect(x+12-y,3+y,2,1,purple);
+            }
+          }
+        }
         if (state.outcomeText) outcome(x,lane.signal == Signal::Go ? "GO" : "FOUL",black);
+        if (lane.signal == Signal::Go && lane.win) {
+          const int wave = state.animations ? (nowMs / 250) % 4 : 0;
+          for (int col=0; col<12; ++col) {
+            const int shift = ((col/3 + wave) % 4 < 2) ? 0 : 2;
+            for (int row=0; row<8; ++row)
+              pixel(x+2+col,3+row+shift,((col/3+row/2)%2) ? black : white);
+          }
+        }
       } else {
         if (state.laneNumbers) { char label[] = {static_cast<char>('1'+i), '\0'}; text(x+6,0,label,white); }
         if (lane.pre) circle(x+8,9,2,white);
         if (lane.stage) circle(x+8,14,2,white);
         const int which = lane.signal == Signal::Amber1 ? 0 : lane.signal == Signal::Amber2 ? 1 : lane.signal == Signal::Amber3 ? 2 : -1;
-        for (int light=0; light<=which; ++light) circle(x+8, 24+light*15, 6, amber);
+        if (which >= 0) circle(x+8, 24+which*15, 6, amber);
         if (lane.signal == Signal::Idle && lane.idle[0] && !(state.timing && lane.rt[0])) text(x+1,56,lane.idle,white);
       }
       const uint16_t ink = lane.signal == Signal::Go || lane.signal == Signal::Foul ? black : white;

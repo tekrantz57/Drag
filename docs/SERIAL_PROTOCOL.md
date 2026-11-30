@@ -149,7 +149,8 @@ accepted only outside staging and an active race.
 
 - `HELLO:DRAG_MC:<firmware-version>:PROTO:<protocol-version>:MCU:MEGA2560:LANES:<2|4>:HEAT_LANES:<list>`
 - Experimental Due race target uses the same commands and results with
-  `HELLO:DRAG_MC_DUE:0.1.2:PROTO:11:MCU:SAM3X8E:LANES:<2|4>:HEAT_LANES:<list>`.
+  `HELLO:DRAG_MC_DUE:0.1.3:PROTO:12:MCU:SAM3X8E:LANES:<2|4>:HEAT_LANES:<list>`
+  for the current source; older Due 0.1.2 uses protocol 11.
   It is not a Mega firmware-update target; see `DUE_PORT.md`. Due intervals,
   trap and finish use ISR raw-edge timestamps, while stage/pre-stage retain
   2 ms qualification. Due scan diagnostics measure main-loop snapshots, not

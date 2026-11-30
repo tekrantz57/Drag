@@ -1,8 +1,8 @@
 # DragTreePanelTest
 
-Standalone bench prototype for one Waveshare RGB-Matrix-P4-64x32 panel and the Waveshare ESP32-S3-RGB-Matrix controller. It is not DragMC firmware and must not be used to control a real race. Hardware behavior, readability, orientation, and timing remain unverified until the panel is available.
+Standalone bench prototype for a Waveshare RGB-Matrix-P4-64x32 panel and the Waveshare ESP32-S3-RGB-Matrix controller. It is not DragMC firmware and must not be used to control a real race. The original single-panel sketch was demonstrated on actual hardware; the operator also viewed the winner flag and foul X. Record verification of the latest non-pro amber change separately. Two-panel chaining, race-controller integration, visible-light timing, and venue readability remain unverified.
 
-One panel is treated as a 32-by-64 portrait display with two independent 16-by-64 lanes. An experimental two-panel build provides four lanes across two portrait panels. Pre-stage and stage are small white circles, followed by three large amber positions that illuminate cumulatively. GO fills a lane green and FOUL fills it red. A foul remains latched until that lane is cleared or the whole display is reset. Startup is blank, and brightness starts at 16 on a 0-255 scale.
+One panel is treated as a 32-by-64 portrait display with two independent 16-by-64 lanes. An experimental two-panel build provides four lanes across two portrait panels. Pre-stage and stage are small white circles, followed by three large amber positions. The non-pro sequence illuminates one amber at a time. GO fills a lane green and FOUL fills it red. A foul remains latched until that lane is cleared or the whole display is reset. Startup is blank, and brightness starts at 16 on a 0-255 scale.
 
 ## Hardware and power
 
@@ -49,14 +49,26 @@ Open the serial monitor at 115200 baud with newline line endings. Commands are c
 | `MODE NUMBERS ON` / `OFF` | Toggle lane numbers. |
 | `MODE TEXT ON` / `OFF` | Toggle GO/FOUL text on the full-lane colors; initially on. |
 | `MODE TIMING ON` / `OFF` | Toggle stored RT/ET annotations; initially off. |
+| `MODE ANIMATIONS ON` / `OFF` | Toggle the foul X stamp and waving flag; initially on. |
 | `BRIGHTNESS 16` | Set brightness from 0 to 255. Zero makes the display dark, including a latched foul. |
-| `DEMO` | Run a nonblocking example sequence, ending with lane 1 GO and lane 2 latched FOUL. |
+| `DEMO` | Run a nonblocking example sequence, ending with lane 1 GO and the winner flag, and lane 2 latched FOUL. |
 | `TEST` | Show red, green, blue, orientation markers, and sample text for three seconds each. |
 | `STOP` | Stop DEMO or TEST and retain lane states. |
 
 GO and FOUL use larger vertically stacked letters. While those letters are
 displayed, WIN and timing annotations are hidden to avoid overlapping them;
 `MODE TEXT OFF` shows the annotations over the solid outcome color instead.
+With animations enabled, a foul immediately fills the lane red; after half a second,
+a dark-purple X appears above the lowered FOUL lettering, in the same area as
+the winner flag. Each lane responds independently.
+The red foul remains latched until that lane is cleared or reset. The effect is
+for the standalone display prototype and does not alter race timing.
+On a green lane, `LANE 1 WIN` adds a waving checkered flag near the top.
+Only one lane can be marked as winner; marking another lane replaces the previous
+winner. A flag appears only while the marked lane is green, never on a foul.
+The flag remains until the winner changes or its lane is cleared or reset.
+With animations off, fouls stay solid red and winner flags remain still.
+The earlier `MODE DRIPS` command is retained as an alias for `MODE ANIMATIONS`.
 
 Use `2` for the other lane, or `3` and `4` in a two-panel build. Text uses a compact 3-by-5 font with characters `0123456789ADEFGILNOPRSTUW.-:` and no spaces; it is an experiment, not a guarantee of readability. Timing and WIN annotations are hidden during amber states so they do not cover the lights. RT takes priority over idle text when both occupy the bottom area. Reset clears lane data, but leaves display modes and brightness as selected. DEMO and TEST clear lane data when started, and refuse to start while any foul is latched. DEMO exercises lanes 1 and 2; test lanes 3 and 4 separately with commands. Manual lane commands stop a running sequence.
 

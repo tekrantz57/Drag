@@ -18,8 +18,9 @@ tournaments, reports, diagnostics, backups, and controller firmware updates.
 
 - Heads-up and bracket racing for two or four physical lanes.
 - Full and Pro Tree timing with configurable staging behavior and staged delay.
-- Current source adds optional on-screen Starter Button mode (DragMC 0.6.6 /
-  protocol 9 required); this is not yet included in beta.2 downloads.
+- Current source adds optional on-screen Starter Button mode. Current DragWin
+  requires protocol 12 (Mega 0.6.11 or Due 0.1.3) for hardware practice and
+  tournament arming; these changes are not included in beta.2 downloads.
 - Current source also builds an experimental Arduino Due ISR-capture port from
   the same race sketch. See [Due bench wiring and validation](docs/DUE_PORT.md);
   3.3 V interfaces and physical timing qualification are required.
@@ -42,23 +43,24 @@ tournaments, reports, diagnostics, backups, and controller firmware updates.
   disabled by default.
 - In-app installation of bundled Mega firmware, plus current-source Due
   Programming-port updates with a separate BIN package and bossac uploader
-  (physical Due updater validation pending; not in beta.2).
+  (successfully flashed on native Windows; failure recovery and Wine validation
+  remain pending; not in beta.2).
 
 ## Validation Status
 
-Lane 1 has four LM393 sensors installed. Earlier cardboard interruptions
-completed end-to-end passes; October 19 tests confirmed actual guide flags
-during slow movement, but powered-car capture is not yet reliable. Source
-firmware 0.6.7 removes the old speed-trap/finish qualification delay and adds
-requested scan-timing measurements to investigate short and missing pulses.
-This change is not yet physically validated or included in beta.2 downloads.
-The 3/4-inch track deck remains a mounting constraint, and the venue owner does
-not want routing. Preserve guide clearance and rigid optical alignment.
+Earlier lane 1 testing included complete cardboard and powered-car passes with
+four installed LM393 sensors. After a finish-signal wiring correction, the
+operator reported ten further passes, including one red light and nine clean
+passes, plus a faster-car pass. These observations are encouraging, not timing
+qualification. On November 28, the venue owner rewired one lane with six
+sensors; they were not yet installed under the track. The 3/4-inch deck remains
+a mounting constraint, and the owner does not want routing. Preserve guide
+clearance and rigid optical alignment.
 
 The two optional interval sensors per lane are implemented in firmware,
-diagnostics, pass results, tournament history, and exports, but are not yet
-installed at the track. Complete moving-car, four-lane, compatible-clone, and
-production tournament validation remains pending.
+diagnostics, pass results, tournament history, and exports; the newly wired
+six-sensor lane still needs installation and validation. Complete moving-car,
+four-lane, compatible-clone, and production tournament validation remains pending.
 
 See [Project Status](docs/PROJECT_STATUS.md) and [TODO](TODO.md) for the exact
 completed and remaining work.

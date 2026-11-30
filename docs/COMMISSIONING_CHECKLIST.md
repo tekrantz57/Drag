@@ -39,8 +39,9 @@ Mode: __________  Tree: __________  Staged delay (ms): __________
 
 Start mode: Automatic / Starter Button __________
 
-For the current-source Starter Button feature, install DragMC 0.6.6 or newer,
-select Starter Button in Race Settings, and arm the run. Verify Start Tree stays
+For current-source hardware practice and tournament arming, install protocol 12
+firmware (Mega 0.6.11 or Due 0.1.3). For Starter Button mode, select Starter
+Button in Race Settings and arm the run. Verify Start Tree stays
 disabled until all participating lanes stage, becomes enabled then, and disables
 after clicking. Check the configured delay before amber. Deliberately roll out
 while waiting and during the delay: authorization must cancel, and restaging

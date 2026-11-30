@@ -15,15 +15,21 @@ struct Lane {
   bool pre = false, stage = false, win = false;
   Signal signal = Signal::Idle;
   char rt[5] = {}, et[5] = {}, idle[5] = {};
+  uint32_t foulAtMs = 0;
+  bool foulStampDisplayed = false;
 };
 struct State {
   Lane lane[LaneCount];
-  bool laneNumbers = false, outcomeText = true, timing = false;
+  bool laneNumbers = false, outcomeText = true, timing = false, animations = true;
   bool dirty = true;
   bool foulLatched() const { for (const auto& item : lane) if (item.signal == Signal::Foul) return true; return false; }
-  bool setSignal(unsigned n, Signal value) {
+  bool setSignal(unsigned n, Signal value, uint32_t nowMs = 0) {
     if (n >= LaneCount || (lane[n].signal == Signal::Foul && value != Signal::Foul)) return false;
-    if (lane[n].signal != value) { lane[n].signal = value; dirty = true; }
+    if (lane[n].signal != value) {
+      lane[n].signal = value;
+      if (value == Signal::Foul) { lane[n].foulAtMs = nowMs; lane[n].foulStampDisplayed = false; }
+      dirty = true;
+    }
     return true;
   }
   void clear(unsigned n) { if (n < LaneCount) { lane[n] = Lane{}; dirty = true; } }
