@@ -5,7 +5,7 @@ ASCII `0x20` through `0x7E` are not permitted inside a message.
 
 The serial link runs at 115200 baud.
 
-Current source firmware is Mega DragMC 0.6.11 / Due 0.1.3, protocol 12. Protocol 9 added optional
+Current source firmware is Mega DragMC 0.6.12 / Due 0.1.4, protocol 12. Protocol 9 added optional
 starter-button authorization. Protocol 10 captures speed-trap and finish on the
 first sampled raw blocked edge and adds requested scan-timing diagnostics. Pins,
 staging debounce, and Tree timing are unchanged.
@@ -83,10 +83,14 @@ begins again without assigning a red light.
 
 `SET:START_MODE:MANUAL` selects starter authorization; `AUTO` is the power-up
 default. Mode changes are rejected during an active race or result delivery.
-`ARM:MANUAL` and `ARM:AUTO` atomically choose the mode and reset the race for a
-new run, including if replacing a previous active run. This avoids a reset
-briefly falling back to automatic mode while configuration commands arrive.
-Legacy `RESET` preserves the selected start mode.
+`ARM:MANUAL` and `ARM:AUTO` choose the mode and arm exactly one pass.
+Only waiting for lanes, showing results after delivery, or waiting for clear
+accept setup or ARM. Otherwise expect `ERROR:STATE:SETUP` or `ERROR:STATE:ARM`.
+On Mega 0.6.12 and Due 0.1.4, boot, RESET and completion leave racing disarmed.
+RESET preserves the selected mode but does not authorize another start.
+A staging abort permits restaging within the same arm, with a new manual token.
+`WAITING_FOR_ALL_LANES` alone is not an ARM acknowledgement. Older protocol
+12 boards do not guarantee one-pass arming; update both targets before testing.
 
 In manual mode all participating lanes must stage before
 `EVENT:TREE:WAITING_FOR_START:<token>` is emitted. The operator sends
@@ -149,7 +153,7 @@ accepted only outside staging and an active race.
 
 - `HELLO:DRAG_MC:<firmware-version>:PROTO:<protocol-version>:MCU:MEGA2560:LANES:<2|4>:HEAT_LANES:<list>`
 - Experimental Due race target uses the same commands and results with
-  `HELLO:DRAG_MC_DUE:0.1.3:PROTO:12:MCU:SAM3X8E:LANES:<2|4>:HEAT_LANES:<list>`
+  `HELLO:DRAG_MC_DUE:0.1.4:PROTO:12:MCU:SAM3X8E:LANES:<2|4>:HEAT_LANES:<list>`
   for the current source; older Due 0.1.2 uses protocol 11.
   It is not a Mega firmware-update target; see `DUE_PORT.md`. Due intervals,
   trap and finish use ISR raw-edge timestamps, while stage/pre-stage retain
@@ -228,11 +232,11 @@ The sequence number increments for each `EVENT` or `RESULT` frame and resets
 when the controller resets. Windows should treat these fields as metadata; the
 race meaning is still in the leading fields.
 
-Sensor diagnostics are collected from raw input transitions. Staging and interval
-inputs retain 2 ms debounce; speed-trap and finish bypass that qualification in
-firmware 0.6.7+. Those race results latch once per pass, using the first sampled
-blocked edge. Chatter cannot overwrite the latched timestamps. No interrupt
-capture is added: a pulse entirely between scans can still be missed.
+Sensor diagnostics use raw transitions. Only pre-stage and stage retain 2 ms
+qualification. Mega uses the first sampled blocked edge for trap and finish
+since 0.6.7 and both intervals since 0.6.12. Pulses entirely between scans can
+still be missed. Due uses interrupt timestamps for all four downstream inputs.
+The first qualifying crossing latches; a noise spike can arrive before the car.
 `EDGES` counts clear-to-blocked transitions.
 `PULSE_US` is the duration of the most recently completed blocked pulse, or
 `NONE` if no pulse has completed since startup or the last diagnostic reset.
@@ -266,8 +270,8 @@ the new scope. Required sensors and configured installed intervals are captured;
 uninstalled interval positions are reported as not installed, not enabled for ISR
 capture. The unscoped legacy START selects all lanes' installed sensors.
 
-On Due 0.1.2, idle startup has all sensor interrupts detached. ARM or legacy
-RESET enables only participating/installed inputs, taking a fresh baseline
+On Due 0.1.4, idle startup has all sensor interrupts detached. ARM
+enables only participating/installed inputs, taking a fresh baseline
 without counting an edge. An armed race overrides diagnostic scope. Once the
 race finishes, the active monitor lease resumes, or all sensor interrupts are
 detached if there is no monitor. STOP/lease expiry cannot disable race inputs.

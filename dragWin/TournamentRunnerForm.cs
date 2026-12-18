@@ -1016,9 +1016,19 @@ public sealed class TournamentRunnerForm : Form
                         InterruptHeat("Missing or inconsistent lane results.");
                         break;
                     }
+                    var advancers = planner.SelectAdvancers(heat, BuildRunResults());
                     heatArmed = false;
+                    if (advancers.Count < heat.AdvanceCount)
+                    {
+                        confirmButton.Enabled = false;
+                        rerunButton.Enabled = true;
+                        SetPhase(RunnerPhase.Interrupted);
+                        phaseBanner.Text = "RERUN REQUIRED  |  Not enough eligible cars to advance";
+                        AddTimeline($"Only {advancers.Count} of {heat.AdvanceCount} advancement spots filled. DNFs cannot advance without a bye.");
+                        break;
+                    }
                     SetPhase(RunnerPhase.ResultsReady);
-                    ShowResultsSummary();
+                    ShowResultsSummary(advancers);
                     AddTimeline("Race complete. Review the results before confirming advancement.");
                     break;
                 case "WAITING_FOR_CLEAR":
@@ -1163,12 +1173,10 @@ public sealed class TournamentRunnerForm : Form
             currentHeatSimulated ? ResultSource.Simulated : ResultSource.Controller);
     }).ToArray();
 
-    private void ShowResultsSummary()
+    private void ShowResultsSummary(IReadOnlyList<RunResult> advancers)
     {
         resultAdvancerIds.Clear();
-        resultAdvancerIds.UnionWith(planner.SelectAdvancers(heat, BuildRunResults())
-            .Select(result => result.CarId)
-            .ToHashSet());
+        resultAdvancerIds.UnionWith(advancers.Select(result => result.CarId));
         var advancing = heat.Entries
             .Where(entry => resultAdvancerIds.Contains(entry.Car.Id))
             .Select(entry => entry.Car.DisplayName)

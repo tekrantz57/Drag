@@ -100,9 +100,9 @@ all four inputs, and cardboard beam interruptions produced complete passes.
 
 The Windows `Test Sensors` window displays a raw blocked-edge count and the
 most recently completed raw blocked-pulse width for each input. These values
-are collected from raw input transitions. Firmware 0.6.7 captures speed-trap and
-finish on the first sampled blocked edge, without the old 2 ms qualification;
-staging and interval inputs retain their debounce. Each race timestamp latches
+are collected from raw input transitions. Mega 0.6.12 captures both intervals,
+speed trap and finish on the first sampled blocked edge. Due uses interrupt
+timestamps. Only pre-stage and stage retain 2 ms qualification. Each race timestamp latches
 once per pass. Use edge counts, pulse widths, and Read Scan Timing after moving
 car tests to assess capture reliability. Polling can still miss an entire pulse
 between samples; a clean slow-hand test does not establish detection at speed.

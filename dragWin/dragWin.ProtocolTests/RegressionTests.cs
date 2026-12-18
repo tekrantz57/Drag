@@ -115,7 +115,11 @@ internal static class RegressionTests
             repository.SaveRound(tournament.Id, round);
             var heat = round.Heats.Single();
 
-            foreach (var includePlacements in new[] { false, true })
+            var dnf = new RunResult(cars[0].Id, RunLegality.DidNotFinish, int.MaxValue, null, null, false);
+            Check(planner.SelectAdvancers(heat, [dnf]).Count == 0, "Unplaced DNFs advanced.");
+            var bye = new HeatPlan(1, 1, [new RoundEntry(cars[0], 1, 1, true, 10000)]);
+            Check(planner.SelectAdvancers(bye, [dnf]).Count == 1, "A legitimate bye was lost.");
+            foreach (var (includePlacements, finishers) in new[] { (false, 4), (true, 4), (true, 2), (true, 1), (true, 0) })
                 using (var client = new DragSerialClient())
                 using (var runner = new TournamentRunnerForm(tournament, repository, client, 500, "BOTH_BLOCKED",
                            [], false, "", SpeechBackendMode.None, new TournamentReportExportOptions(false, false)))
@@ -129,6 +133,11 @@ internal static class RegressionTests
                     foreach (var entry in heat.Entries)
                     {
                         var lane = entry.LaneNumber.ToString();
+                        if (entry.LaneNumber > finishers)
+                        {
+                            Invoke(runner, "ProcessMessage", ProtocolMessage.Create("RESULT", "LANE", lane, "DNF"));
+                            continue;
+                        }
                         Invoke(runner, "ProcessMessage", ProtocolMessage.Create("EVENT", "LANE", lane, "REACTION_US", "1000"));
                         Invoke(runner, "ProcessMessage", ProtocolMessage.Create("RESULT", "LANE", lane, "ELAPSED_US", "10000000"));
                         Invoke(runner, "ProcessMessage", ProtocolMessage.Create("RESULT", "LANE", lane, "VALID"));
@@ -140,9 +149,10 @@ internal static class RegressionTests
                         }
                     }
                     Invoke(runner, "ProcessMessage", ProtocolMessage.Create("EVENT", "TREE", "RACE_COMPLETE"));
-                    Check(Field(runner, "phase").ToString() == (includePlacements ? "ResultsReady" : "Interrupted"),
+                    var canConfirm = includePlacements && finishers >= heat.AdvanceCount;
+                    Check(Field(runner, "phase").ToString() == (canConfirm ? "ResultsReady" : "Interrupted"),
                         "A controller heat was not classified according to its placement frames.");
-                    Check(((Button)Field(runner, "confirmButton")).Enabled == includePlacements,
+                    Check(((Button)Field(runner, "confirmButton")).Enabled == canConfirm,
                         "Confirmation did not match result completeness.");
                 }
 

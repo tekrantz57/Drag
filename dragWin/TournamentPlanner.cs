@@ -110,6 +110,7 @@ public sealed class TournamentPlanner
             .ToArray();
 
         var ordered = normalized
+            .Where(result => result.IsBye || result.Legality != RunLegality.DidNotFinish)
             .OrderBy(result => result.IsBye ? 0 :
                 result.FinishOrder != int.MaxValue ? 1 : 2)
             .ThenBy(result => result.IsBye ? 0 : result.FinishOrder)

@@ -71,6 +71,13 @@ jobs:
           g++ -std=c++17 -D__AVR_ATmega2560__ -I tools/pulse-tests tools/pulse-tests/pulse.cpp -o /tmp/drag-pulse-tests
           /tmp/drag-pulse-tests
 
+      - name: Test single and chained HUB75 panel logic
+        run: |
+          for panels in 1 2; do
+            g++ -std=c++17 -DDRAG_TREE_PANEL_COUNT=$panels -I tools/tree-panel-tests tools/tree-panel-tests/test.cpp -o /tmp/drag-panel-$panels
+            /tmp/drag-panel-$panels
+          done
+
       - name: Test speech helper
         run: python3 -B -m unittest tools/test_drag_speech_helper.py
 

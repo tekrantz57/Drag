@@ -23,9 +23,7 @@ void resetTest(RaceMode mode) {
   heatLaneMask = splitLaneMask = 0x0F;
   sensorMonitorEnabled = false;
   sensorMonitorLaneMask = 0x0F;
-#ifdef DRAG_DUE_CAPTURE
-  dueRaceCaptureArmed = true;
-#endif
+  raceArmed = true;
   enterState(TreeState::WaitingForAllLanes, 0);
   serialQueueCount = serialQueueHead = serialQueueTail = 0;
 }
@@ -70,6 +68,32 @@ void stage(bool blocked) {
 #endif
     }
   }
+}
+
+void singleArmTests() {
+  resetTest(RaceMode::HeadsUp);
+  command("ARM:AUTO");
+  stage(true);
+  updateTree(0);
+  assert(treeState == TreeState::StagingHold);
+  updateTree(stagedDelayMs);
+  assert(treeState == TreeState::RaceActive);
+  for (auto& lane : lanes) lane.fouled = true;
+  updateTree(stagedDelayMs + 1);
+  assert(!raceArmed && treeState == TreeState::ShowingResults);
+  drain();
+  stage(false);
+  updateTree(testTimeMs + RESULT_HOLD_MS);
+  updateTree(testTimeMs + RESULT_HOLD_MS + TRACK_CLEAR_HOLD_MS);
+  stage(true);
+  updateTree(testTimeMs + 10000);
+  assert(treeState == TreeState::WaitingForAllLanes && !raceArmed);
+  command("ARM:AUTO");
+  assert(raceArmed);
+  command("RESET");
+  stage(true);
+  updateTree(testTimeMs + 11000);
+  assert(!raceArmed && treeState == TreeState::WaitingForAllLanes);
 }
 
 void starterTests() {
@@ -229,18 +253,19 @@ void shortPulseTests() {
     assert(lanes[0].finishedAtUs == 30000 && lanes[0].elapsedUs == 29000);
     assert(sensors[0][FinishSensor].blockedEdgeCount() == 3);
 
-    // The exact same short pulse must not bypass staging or interval debounce.
+    // Both interval inputs must catch the same short pulse staging rejects.
     splitLaneMask = 1;
     testTimeMs = 40;
     testSubmillisUs = 0;
-    testPinLevels[A0] = testPinLevels[A1] = testPinLevels[2] = HIGH;
+    testPinLevels[A0] = testPinLevels[A1] = testPinLevels[2] = testPinLevels[3] = HIGH;
     scanSensors(testTimeMs);
     assert(!sensors[0][PreStageSensor].isBlocked() && !sensors[0][StageSensor].isBlocked());
-    assert(!sensors[0][Split1Sensor].isBlocked());
+    assert(sensors[0][Split1Sensor].becameBlocked() && sensors[0][Split2Sensor].becameBlocked());
     testSubmillisUs = 500;
-    testPinLevels[A0] = testPinLevels[A1] = testPinLevels[2] = LOW;
+    testPinLevels[A0] = testPinLevels[A1] = testPinLevels[2] = testPinLevels[3] = LOW;
     scanSensors(testTimeMs);
     assert(!sensors[0][StageSensor].becameBlocked());
+    assert(sensors[0][Split1Sensor].becameUnblocked() && sensors[0][Split2Sensor].becameUnblocked());
     testTimeMs = 41;
     testSubmillisUs = 0;
     testPinLevels[A0] = testPinLevels[A1] = HIGH;
@@ -441,6 +466,7 @@ int main() {
   heartbeatQuietTests();
   shortPulseTests();
 #endif
+  singleArmTests();
   starterTests();
   for (RaceMode mode : {RaceMode::HeadsUp, RaceMode::Bracket}) {
     resetTest(mode);

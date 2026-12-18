@@ -13,13 +13,22 @@ See `TRY_DEMO.md`; four-lane physical validation is still pending.
 
 ## Current Source
 
-- DragMC Mega 0.6.11 and experimental Due 0.1.3 use protocol 12. Current
+- DragMC Mega 0.6.12 and experimental Due 0.1.4 use protocol 12. Current
   DragWin requires protocol 12 for hardware practice and tournament arming.
   Setup is acknowledged and held until ARM; incomplete or interrupted results
   cannot be confirmed for tournament advancement. Finish and downstream timing
   require a qualified launch, with pulses during qualification retained.
   Host regressions and firmware builds pass; controller-to-DragWin end-to-end
   testing of these changes remains outstanding. These are not in beta.2.
+- One explicit ARM authorizes one pass on both targets. Boot, RESET and
+  completion leave racing disarmed. A staging abort allows another attempt
+  within that pass. Both Mega intervals now use the first sampled blocked
+  edge, like trap and finish; the Due retains interrupt capture. Pre-stage
+  and stage still require qualification. See the [track checks](COMMISSIONING_CHECKLIST.md).
+- Tournament DNFs no longer fill vacant advancement spots. If too few cars
+  qualify, the operator must rerun the heat. See [tournament rules](TOURNAMENTS.md).
+- GitHub source validation now includes both HUB75 panel configurations
+  using host simulations, not physical panels. See the [review backlog](../TODO.md#review-priorities).
 - The standalone HUB75 tree prototype has been demonstrated on one physical
   Waveshare panel. Its newer non-pro one-amber-at-a-time display, winner flag,
   and optional purple foul X have host tests; record physical verification of
@@ -139,7 +148,7 @@ alignment and guide clearance in the chosen mounts.
   YATSS helper protocol and Piper model caching have been verified on ARM64
   Wine 11.
 
-The Mega 0.6.11 build used approximately 83 percent of its 8 KB SRAM
-(6,856 bytes, leaving 1,336 bytes for stack and local variables). Build
+The Mega 0.6.12 build used approximately 83 percent of its 8 KB SRAM
+(6,857 bytes, leaving 1,335 bytes for stack and local variables). Build
 configuration and later code changes can affect this figure.
 Reassess memory after all 24 sensor inputs are installed and exercised.

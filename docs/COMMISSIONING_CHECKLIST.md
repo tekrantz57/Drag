@@ -40,7 +40,7 @@ Mode: __________  Tree: __________  Staged delay (ms): __________
 Start mode: Automatic / Starter Button __________
 
 For current-source hardware practice and tournament arming, install protocol 12
-firmware (Mega 0.6.11 or Due 0.1.3). For Starter Button mode, select Starter
+firmware (Mega 0.6.12 or Due 0.1.4). For Starter Button mode, select Starter
 Button in Race Settings and arm the run. Verify Start Tree stays
 disabled until all participating lanes stage, becomes enabled then, and disables
 after clicking. Check the configured delay before amber. Deliberately roll out
@@ -105,11 +105,34 @@ test; Generate demo practice run does not validate any sensor.
 - [ ] Check RT, ET, and speed for consistency; compare with independent timing
       where available. A completed pass alone does not prove measurement accuracy.
 
-Firmware 0.6.7 captures speed-trap and finish on their first sampled raw blocked
-edge. Staging and interval inputs still require 2 ms qualification; earlier
-firmware also applied it to speed-trap and finish. Stop and record missing edges.
+Mega 0.6.12 captures both intervals, speed trap and finish on the first sampled
+blocked edge. Due uses interrupt capture. Only pre-stage and stage require 2 ms
+qualification. Stop and record missing or unexpected edges.
 Before a test, reset counts; afterward, use Read Scan Timing to record the largest
 scan-start gap and scan duration. A pulse can still fall entirely between scans.
+
+### Six-sensor and single-pass acceptance checks
+
+1. Record board, firmware, lane, staging mode, guide flag and trap spacing.
+   Enable the interval pair for that lane. Verify all six inputs individually
+   in Sensor Test, then close it before race-mode measurements.
+2. With no race armed, block both staging beams past the configured delay.
+   No countdown should start. Clear the beams, arm, then stage. Back out
+   before authorization in manual mode; restage and verify Start Tree works.
+3. Complete a powered pass. Check the order and times of both intervals,
+   trap and finish against actual crossings. Compare repeated runs with
+   different guide flags. Record unexpected first edges and missing data.
+4. Clear all beams, wait for idle, then stage again without arming. Verify
+   no countdown. Repeat after Reset Controller and after a timeout. Re-arm
+   explicitly and verify a new pass works. Repeat on Mega and Due in both
+   start modes, including practice and tournament workflows.
+5. In a disposable four-lane tournament with two advancement spots, verify
+   one finisher plus three DNFs and all DNFs require a rerun. Two valid
+   finishers plus two DNFs should allow confirmation. Verify the saved
+   round after reopening. Check a scheduled bye separately.
+6. Disconnect during setup and during a heat. Verify no incomplete result
+   can advance, reconnect, verify identity and clear any active race before
+   retrying setup. Do not assume a lost connection stops the controller.
 Restore normal A2/A3 wiring after any signal-swap diagnostic, before timed passes.
 
 Maximum scan-start gap (us): __________  Maximum scan duration (us): __________

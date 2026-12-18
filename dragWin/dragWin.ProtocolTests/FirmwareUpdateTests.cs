@@ -12,7 +12,7 @@ internal static class FirmwareUpdateTests
         try
         {
             var mega = ControllerFirmwarePackage.Load(megaPath);
-            var duePath = Path.Combine(Path.GetDirectoryName(megaPath)!, "DragMC-due-0.1.3.dragfw");
+            var duePath = Path.Combine(Path.GetDirectoryName(megaPath)!, "DragMC-due-0.1.4.dragfw");
             var due = ControllerFirmwarePackage.Load(duePath);
             var bundled = ControllerFirmwarePackage.LoadBundledPackages();
             Check(FirmwareUpdatePolicy.SelectPackage(bundled, ControllerFirmwarePackage.MegaBoardProfile).Manifest.FirmwareVersion == mega.Manifest.FirmwareVersion &&

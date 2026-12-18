@@ -244,9 +244,7 @@ unsigned long sensorMonitorRenewedAtMs = 0;
 uint8_t sensorDiagnosticCursor = 0;
 bool sensorMonitorEnabled = false;
 uint8_t sensorMonitorLaneMask = 0x0F;
-#ifdef DRAG_DUE_CAPTURE
-bool dueRaceCaptureArmed = false;
-#endif
+bool raceArmed = false;
 unsigned long previousScanStartedUs = 0;
 unsigned long maximumScanGapUs = 0;
 unsigned long maximumScanDurationUs = 0;
@@ -587,9 +585,7 @@ void enterState(const TreeState newState, const unsigned long nowMs) {
       break;
 
     case TreeState::ShowingResults:
-#ifdef DRAG_DUE_CAPTURE
-      dueRaceCaptureArmed = false;
-#endif
+      raceArmed = false;
       break;
 
     case TreeState::WaitingForClear:
@@ -1190,7 +1186,7 @@ bool sensorIsInstalled(const uint8_t lane, const uint8_t sensor) {
 void refreshSensorCaptureScope() {
 #ifdef DRAG_DUE_CAPTURE
   for (uint8_t lane = 0; lane < MAX_LANE_COUNT; ++lane) {
-    const bool wanted = !lightTestEnabled && (dueRaceCaptureArmed ? laneParticipates(lane) :
+    const bool wanted = !lightTestEnabled && (raceArmed ? laneParticipates(lane) :
         sensorMonitorEnabled && (sensorMonitorLaneMask & (1U << lane)) != 0);
     for (uint8_t sensor = 0; sensor < SENSORS_PER_LANE; ++sensor)
       sensors[lane][sensor].setEnabled(wanted && sensorIsInstalled(lane, sensor));
@@ -1203,8 +1199,8 @@ void armSensorCapture() {
   for (uint8_t lane = 0; lane < MAX_LANE_COUNT; ++lane)
     for (uint8_t sensor = 0; sensor < SENSORS_PER_LANE; ++sensor)
       sensors[lane][sensor].setEnabled(false);
-  dueRaceCaptureArmed = true;
 #endif
+  raceArmed = true;
 }
 
 bool sensorIsMonitored(const uint8_t lane, const uint8_t sensor) {
@@ -1698,6 +1694,7 @@ void processCommand(char* line) {
       sendFlashProtocolMessage(PSTR("ERROR:STATE:SETUP"));
       return;
     }
+    raceArmed = false;
     raceSetupHeld = true;
     sendFlashProtocolMessage(PSTR("ACK:SETUP:BEGIN"));
   } else if (strcmp_P(line, PSTR("SETUP:CANCEL")) == 0) {
@@ -1705,7 +1702,7 @@ void processCommand(char* line) {
       sendFlashProtocolMessage(PSTR("ERROR:STATE:SETUP_CANCEL"));
       return;
     }
-    // Cancellation leaves the controller disarmed until a fresh ARM or RESET.
+    // Cancelling setup never arms the tree.
     sendFlashProtocolMessage(PSTR("ACK:SETUP:CANCEL"));
   } else if (strcmp_P(line, PSTR("ARM:MANUAL")) == 0 || strcmp_P(line, PSTR("ARM:AUTO")) == 0) {
     if (!settingsCanChange()) {
@@ -1781,7 +1778,7 @@ void processCommand(char* line) {
     sendProtocolMessage("ACK:RESET_SENSOR_DIAGNOSTICS");
   } else if (strcmp(line, "RESET") == 0) {
     raceSetupHeld = false;
-    armSensorCapture();
+    raceArmed = false;
     stopLightTest(false);
     sendProtocolMessage("ACK:RESET");
     enterState(TreeState::WaitingForAllLanes, millis());
@@ -1841,10 +1838,8 @@ void updateSerialCommands() {
 
 void updateTree(const unsigned long nowMs) {
   if (raceSetupHeld) return;
-#ifdef DRAG_DUE_CAPTURE
-  if (!dueRaceCaptureArmed && (treeState == TreeState::WaitingForAllLanes ||
+  if (!raceArmed && (treeState == TreeState::WaitingForAllLanes ||
       treeState == TreeState::StagingHold || treeState == TreeState::RaceActive)) return;
-#endif
   if (lightTestEnabled) return;
   switch (treeState) {
     case TreeState::WaitingForAllLanes:
@@ -1921,13 +1916,8 @@ void scanSensors(const unsigned long nowMs) {
 #ifndef DRAG_DUE_CAPTURE
       if (!scanIntervals && (sensor == Split1Sensor || sensor == Split2Sensor)) continue;
 #endif
-      // Mega trap/finish use sampled raw edges; Due downstream inputs use ISR edges.
-      // Pre-stage/stage qualification is retained on both boards.
-      const bool immediate = sensor == SpeedTrapSensor || sensor == FinishSensor
-#ifdef DRAG_DUE_CAPTURE
-          || sensor == Split1Sensor || sensor == Split2Sensor
-#endif
-          ;
+      // Only staging needs qualification. Downstream pulses can be shorter than 2 ms.
+      const bool immediate = sensor >= Split1Sensor;
       if (sensors[lane][sensor].update(nowMs, immediate)) {
         queueChangedSensorDiagnostic(lane, sensor);
       }

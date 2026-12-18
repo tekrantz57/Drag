@@ -34,8 +34,10 @@ manual-testing alternative that latches pre-stage before stage.
 Use Sensor Test to inspect each input's raw blocked-edge count and most recent
 blocked-pulse duration. Firmware 0.6.6 and earlier require 2 ms qualification
 for speed-trap and finish, which rejected short pulses during venue testing.
-Current source firmware 0.6.7 captures their first sampled blocked edges and
-latches each race timestamp once. Staging and interval inputs remain debounced.
+Mega 0.6.7 removed that delay for trap and finish; 0.6.12 also removes it
+for both intervals. Pre-stage and stage still require 2 ms qualification.
+Check for false first edges as well as missed pulses. After RESET or a completed
+pass, arm again in DragWin, even in Automatic mode.
 
 In Sensor Test, reset counts before a test, note edge-count increments and pulse
 widths, then click Read Scan Timing afterward (protocol 10+). The requested

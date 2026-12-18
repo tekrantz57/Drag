@@ -1,5 +1,43 @@
 # Drag Strip TODO
 
+## Review priorities
+
+Implemented in source, not a release: DNF advancement guard, first-edge
+Mega interval capture, single-pass arming on both boards and panel host
+tests in CI. See [project status](docs/PROJECT_STATUS.md) and the
+[commissioning checklist](docs/COMMISSIONING_CHECKLIST.md).
+
+1. Validate the rewired six-sensor lane under the track. Repeat with light
+   and dark guide flags. Look for false first edges as well as missed pulses.
+2. Measure before further Mega optimization. Drive all four lanes together
+   with the pulse generator, vary phase and width, swap lane assignments and
+   compare closely spaced finishes with logic-analyzer traces. Record capture
+   counts, timestamp error, lane-order bias and ties separately for each board.
+   A 1-inch effective flag at 60 mph gives about 1,136 us of blockage; that
+   calculation is not a speed rating. Establish supported limits only after
+   physical four-lane testing, including real race traffic and recovery.
+3. Keep the standalone HUB75 demo. For production, the controller owns
+   timing and decisions; the ESP32 renders only. Keep discrete LEDs available.
+   Use nonblocking updates, detect stale/lost display communication and test
+   disconnects. Reaction time uses scheduled green, not measured illumination.
+   Compare scheduled green, controller output and UART traffic to visible
+   light using a suitable optical detector and logic analyzer. Measure latency
+   and variation per lane on one and two panels before considering compensation.
+4. Keep supporting Mega. Evaluate Due as the competition candidate after
+   qualification; do not wait for ESP32-S31. Retain the shared sketch,
+   pulse generator, WinForms/.NET 10, SQLite and optional speech backends.
+
+DragWin ideas, not yet commitments:
+
+- Named track profiles for distances, installed sensors, controller and staging.
+- Pass integrity indicator with reason (verified, questionable or interrupted).
+  Never treat complete serial traffic as proof that a physical sensor fired.
+- Searchable practice history by racer, car and date for dial-in work.
+- Replay recorded serial traffic offline, including missing frames and reconnects,
+  without changing real tournament data or controlling hardware.
+- Diagnostic export of relevant logs, firmware identity, settings and race
+  details with a review step before sharing.
+
 ## Track sensor validation
 
 - Raise the lane 1 optical paths so normal car guide flags can interrupt them
@@ -11,11 +49,11 @@
   and record the raw pulse widths reported by Sensor Test at representative
   speeds. Cardboard interruptions have already validated all four sensors and
   produced complete passes.
-- Validate firmware 0.6.7 at the venue. October 19 tests captured finish pulses
+- Validate Mega 0.6.12 at the venue. October 19 tests captured finish pulses
   around 1.4-2.2 ms that were rejected by the old qualification; the physical
   speed-trap signal also missed raw detection on a powered pass. Source now
-  captures trap/finish on the first sampled raw edge, leaving staging and interval
-  debounce unchanged. Record scan-start gaps and scan durations after each test;
+  captures intervals, trap and finish on the first sampled raw edge, leaving
+  staging debounce unchanged. Record scan-start gaps and scan durations after each test;
   use a scope/logic analyzer if raw edges are still missing.
 - Decide whether polling remains sufficient after comparing repeated physical
   passes with the edge counts. Consider pulse-stretching hardware or port-level
@@ -129,9 +167,8 @@
 
 - Confirm the physical locations of Interval 1 and Interval 2 for each lane
   and record their distances from stage for later speed/acceleration analysis.
-- Reassess Mega SRAM after physical testing. Firmware with all 24 debounced
-  diagnostic inputs, starter control, scan timing, and scoped monitoring currently uses 6,760 bytes,
-  about 82% of the Mega's 8 KB SRAM (firmware 0.6.8).
+- Reassess Mega SRAM under four-lane load. Firmware 0.6.12 uses 6,857 bytes
+  statically (83%); the remaining 1,335 bytes are not a measured stack margin.
 
 ## Possible future controller
 

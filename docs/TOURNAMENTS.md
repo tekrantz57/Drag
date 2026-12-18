@@ -38,6 +38,12 @@ reporting even though the lane is ineligible to win against a legal finisher.
 Four-lane heats can advance two cars. DNFs remain unplaced because the current
 sensor arrangement cannot establish a defensible order among cars that never
 finish.
+If there are fewer eligible cars than advancement spots, DragWin requires
+**Re-run Heat**. No advancement is saved or announced for the discarded heat.
+For example, one finisher and three DNFs cannot fill two spots. An all-DNF
+competitive heat also requires a rerun. Scheduled byes retain their automatic
+advancement; placed red lights and breakouts retain their bracket ranking.
+There is no manual promotion of a DNF.
 
 Completed heat results remain available for confirmation or rerun while the
 controller clears the track and returns to staging. The runner accepts race
