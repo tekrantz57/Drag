@@ -19,7 +19,7 @@ tournaments, reports, diagnostics, backups, and controller firmware updates.
 - Heads-up and bracket racing for two or four physical lanes.
 - Full and Pro Tree timing with configurable staging behavior and staged delay.
 - Current source adds optional on-screen Starter Button mode. Current DragWin
-  requires protocol 12 (current Mega 0.6.12 or Due 0.1.4) for hardware practice and
+  accepts protocols 12 and 13 (current Mega 0.6.13 or Due 0.1.5) for hardware practice and
   tournament arming; these changes are not included in beta.2 downloads.
 - Current source also builds an experimental Arduino Due ISR-capture port from
   the same race sketch. See [Due bench wiring and validation](docs/DUE_PORT.md);

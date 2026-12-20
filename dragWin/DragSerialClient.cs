@@ -18,9 +18,9 @@ public sealed class DragSerialClient : IDisposable
 
     public int ConnectionGeneration => Volatile.Read(ref connectionGeneration);
     internal static bool SupportsRaceSetup(ControllerIdentity? identity) =>
-        StarterButtonSession.Supported(identity) && identity!.ProtocolVersion >= 12;
+        StarterButtonSession.Supported(identity) && identity!.ProtocolVersion is 12 or 13;
     internal const string RaceSetupRequirement =
-        "Acknowledged race setup requires DragMC protocol 12 (Mega 0.6.11 or Due 0.1.3, or newer).";
+        "Race setup requires DragMC protocol 12 or 13. Check the controller firmware and DragWin versions.";
 
     public event EventHandler<ProtocolMessage>? MessageReceived;
     public event EventHandler<string>? ProtocolError;
@@ -182,8 +182,11 @@ public sealed class DragSerialClient : IDisposable
         var armSent = false;
         try
         {
-            foreach (var command in commands.Prepend(new[] { "SETUP", "BEGIN" }))
+            var identity = CurrentControllerIdentity;
+            if (!SupportsRaceSetup(identity)) throw new InvalidOperationException(RaceSetupRequirement);
+            foreach (var request in commands.Prepend(new[] { "SETUP", "BEGIN" }))
             {
+                var command = SetupFrame(request, identity!.ProtocolVersion);
                 var reply = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 string[] expected = ["ACK", .. command];
                 void OnReply(object? sender, ProtocolMessage message)
@@ -269,6 +272,10 @@ public sealed class DragSerialClient : IDisposable
         log.Warn(error);
         ProtocolError?.Invoke(this, error);
     }
+
+    internal static string[] SetupFrame(string[] request, int protocol) =>
+        protocol == 13 && request is ["SETUP", "BEGIN"] or ["ARM", "AUTO" or "MANUAL"]
+            ? [.. request, "13"] : request;
 
     private void ProcessReceivedLine(string line)
     {

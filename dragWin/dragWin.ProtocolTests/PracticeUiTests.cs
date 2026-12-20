@@ -71,8 +71,31 @@ internal static class PracticeUiTests
             typeof(MainForm).GetMethod("DemoPracticeRun", flags)!.Invoke(main, null);
             var activeResults = (PassResultsForm)typeof(MainForm).GetField("passResultsForm", flags)!.GetValue(main)!;
             var actualDials = (IReadOnlyDictionary<int, int>)typeof(PassResultsForm).GetField("passDials", flags)!.GetValue(activeResults)!;
-            Check(actualDials[1] == 1222 && overrides[0].Value == 1.234M && defaults[0].Value == 1.234M,
-                "Demo did not retain pass dial and restore next-pass default.");
+            Check(actualDials[1] == 1222 && overrides[0].Value == 1.222M && defaults[0].Value == 1.234M,
+                "Demo lost the session dial or changed the saved default.");
+            var nextDials = (Dictionary<int, int>)typeof(MainForm).GetMethod("PracticeDials", flags)!
+                .Invoke(main, [new[] { 1 }])!;
+            Check(nextDials[1] == 1222, "The next practice pass did not inherit the dial.");
+            overrides[0].Value = 1.333M;
+            Check(actualDials[1] == 1222, "Editing the next dial changed the armed pass.");
+            var nextInputs = (NumericUpDown[])typeof(PassResultsForm).GetField("nextDials", flags)!.GetValue(activeResults)!;
+            var nextButton = (Button)typeof(PassResultsForm).GetField("armNextButton", flags)!.GetValue(activeResults)!;
+            Check(nextInputs[0].Value == 1.333M && nextInputs[0].Enabled && !nextInputs[1].Visible,
+                "Practice window did not follow the main lane selection and dials.");
+            nextInputs[0].Value = 1.444M;
+            Check(overrides[0].Value == 1.444M && defaults[0].Value == 1.234M && actualDials[1] == 1222,
+                "Inner editing changed a default or the prior result.");
+            nextButton.PerformClick();
+            var repeated = (IReadOnlyDictionary<int, int>)typeof(PassResultsForm).GetField("passDials", flags)!.GetValue(activeResults)!;
+            Check(repeated[1] == 1444 && nextButton.Enabled && nextButton.Text.Contains("Demo"),
+                "Rearming a demo did not use the new dial or remain simulated.");
+            activeResults.BeginPass([1], [], dialMilliseconds: repeated, awaitingArm: true);
+            Check(!overrides[0].Enabled && !nextInputs[0].Enabled && !nextButton.Enabled,
+                "An active pass allowed editing or duplicate arming.");
+            activeResults.SetupFailed("Test interruption");
+            Check(overrides[0].Enabled && nextInputs[0].Enabled && !nextButton.Enabled &&
+                ((Button)typeof(PassResultsForm).GetField("finishButton", flags)!.GetValue(activeResults)!).Enabled,
+                "Failed setup lost the prior finish or enabled disconnected arming.");
             activeResults.Close();
             main.Size = new Size(900, 430);
             Application.DoEvents();

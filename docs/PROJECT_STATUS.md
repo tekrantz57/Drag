@@ -13,8 +13,9 @@ See `TRY_DEMO.md`; four-lane physical validation is still pending.
 
 ## Current Source
 
-- DragMC Mega 0.6.12 and experimental Due 0.1.4 use protocol 12. Current
-  DragWin requires protocol 12 for hardware practice and tournament arming.
+- DragMC Mega 0.6.13 and experimental Due 0.1.5 use printable
+  [protocol 13](SERIAL_PROTOCOL.md#protocol-13-wire-format). Update DragWin
+  first; it supports protocols 12 and 13 for practice and tournament arming.
   Setup is acknowledged and held until ARM; incomplete or interrupted results
   cannot be confirmed for tournament advancement. Finish and downstream timing
   require a qualified launch, with pulses during qualification retained.
@@ -60,6 +61,12 @@ See `TRY_DEMO.md`; four-lane physical validation is still pending.
   Wine testing and deliberate hardware failure/recovery checks remain pending.
   Existing Mega package selection and avrdude remain supported.
 
+- Practice Pass Results shares bracket dial-ins with the main window. Select
+  lanes on the main window, then use **Arm Next Pass** in the results window
+  and **Start Tree** when manually staged. Editing is locked during the pass.
+  Session dials do not overwrite saved defaults or completed results. The
+  previous finish stays available through Last Pass until arming succeeds
+  or results are cleared. **Next Demo Pass** never arms hardware.
 - Current source adds a large completed-pass display for practice and tournament
   heats, with physical lane order, racer/car identities when known, explicit
   outcomes and advancement, optional interval times, and simulation labels.
@@ -81,7 +88,7 @@ See `TRY_DEMO.md`; four-lane physical validation is still pending.
 - Current source adds optional, saved Starter Button mode for practice and
   tournament heats, with controller-enforced staging, staged delay, and stale-click
   rejection. The feature originated in protocol 9; current hardware arming
-  requires protocol 12 as described above. Not included in beta.2 downloads.
+  requires protocol 12 or 13 as described above. Not included in beta.2 downloads.
   Host state-machine and Windows regression tests pass. October 21: the operator
   reported that both practice-window and tournament starter buttons work as
   intended. This validates those workflows, not at-speed sensor capture.
@@ -124,19 +131,20 @@ revealed a misconnected finish wire. After correction, the operator reported
 ten passes with one legitimate red light and nine clean passes, followed by a
 faster-car pass. Some light-colored guide flags required black marker to trigger
 the sensors. These observations do not establish accuracy or maximum speed.
-On November 28 the venue owner rewired six sensors for one lane, but they were
-not yet installed under the track. Other lanes were previously unwired; verify
-their present state before testing. The owner has ruled out routing; preserve
-alignment and guide clearance in the chosen mounts.
+On November 28 the venue owner rewired six sensors for one lane. The operator
+subsequently reported a successful track test using all six sensors, with
+plausible times. This predates protocol 13 and does not qualify two-lane racing.
+The next venue milestone is a two-lane bracket heat independent of Trackmate.
 
 ## Still Pending
 
-- Install the rewired six-sensor lane, verify levels and alignment, then repeat
-  moving-car pulse-width and pass testing, including guide-flag colors.
-- End-to-end protocol 12 practice and tournament arming, interruption, recovery,
+- Repeat six-sensor moving-car tests with protocol 13, recording pulse widths,
+  interval consistency and guide-flag colors.
+- End-to-end protocol 13 practice and tournament arming, interruption, recovery,
   and result validation with actual controllers.
-- Installation and physical validation of both optional interval timers.
-- Complete lanes 2 through 4 wiring and simultaneous multi-lane testing.
+- Complete the second lane and verify both interval pairs. Two-lane mode uses
+  controller lanes 1 and 4. Test independent handicaps and simultaneous finishes
+  before expanding to four lanes.
 - Final speed-trap distance measurement and speed verification.
 - Additional official Mega and compatible-clone updater coverage where hardware
   is available; native Windows Due and Elegoo Mega success is recorded above.
@@ -148,7 +156,11 @@ alignment and guide clearance in the chosen mounts.
   YATSS helper protocol and Piper model caching have been verified on ARM64
   Wine 11.
 
-The Mega 0.6.12 build used approximately 83 percent of its 8 KB SRAM
-(6,857 bytes, leaving 1,335 bytes for stack and local variables). Build
+Mega 0.6.13 uses 3,768 bytes of static SRAM (46% of 8,192), leaving 4,424
+bytes for runtime use. Rebuilding 0.6.12 with the same tools used 6,857 bytes,
+leaving 1,335. Of the 3,089 bytes recovered, 1,536 come from shrinking the
+24-slot queue from 136 to 72 bytes per slot. The other 1,553 are net savings
+outside the queue, primarily fixed strings moved into flash. Program storage
+changed from 25,552 to 25,348 bytes. This is not a stack measurement. Build
 configuration and later code changes can affect this figure.
 Reassess memory after all 24 sensor inputs are installed and exercised.

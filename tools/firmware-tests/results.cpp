@@ -70,9 +70,74 @@ void stage(bool blocked) {
   }
 }
 
+void compactProtocolTests() {
+  resetTest(RaceMode::HeadsUp);
+  raceArmed = false;
+  command("SETUP:BEGIN");
+  command("ARM:AUTO");
+  assert(!raceSetupHeld && !raceArmed && count(Serial.output, "REQUIRES_PROTOCOL_13") == 2);
+  command("SET:LANES:2x");
+  command("SET:HEAT_LANES:1,,4");
+  assert(activeLaneCount == 4 && heatLaneMask == 15);
+  Serial.input = std::string(110, 'Z') + "\nPING:00\nPI\rNG:10\n";
+  char ping[16];
+  snprintf(ping, sizeof(ping), "PING:%02X\r\n", calculateChecksum("PING"));
+  Serial.input += ping;
+  while (Serial.available()) updateSerialCommands();
+  drain();
+  assert(count(Serial.output, "ERROR:COMMAND:TOO_LONG") == 1);
+  assert(count(Serial.output, "ERROR:CHECKSUM") == 1);
+  assert(count(Serial.output, "ERROR:COMMAND:INVALID_CHARACTERS") == 1);
+  assert(count(Serial.output, "ACK:PING") == 1);
+
+  Serial.output.clear();
+  trackLengthInX1000 = 10000000;
+  speedTrapLengthInX1000 = 9999999;
+  stagedDelayMs = 5000;
+  stagingToken = UINT16_MAX;
+  testTimeMs = UINT32_MAX;
+  protocolSequence = UINT32_MAX;
+  for (auto& dial : dialMs) dial = 60000;
+  sendHello();
+  sendHeartbeat(testTimeMs);
+  sendStatus();
+  assert(serialQueueCount == 14 && !droppedSerialMessageCount);
+  assert(queueProtocolMessage("SN:4:INTERVAL_1:IN:1:CAP:1:BLK:1:RAW:1:E:4294967295:US:4294967295"));
+  assert(queueProtocolMessage("EV:L4:RT:-2147483648"));
+  assert(protocolSequence == 0);
+  protocolSequence = UINT32_MAX - 1;
+  assert(queueProtocolMessage("EV:TREE:WAITING_FOR_ALL_LANES"));
+  assert(!queueProtocolMessage(("EV:" + std::string(60, 'X')).c_str()));
+  assert(protocolSequence == UINT32_MAX);
+  assert(!queueProtocolMessage(std::string(SERIAL_FRAME_SIZE - 4, 'X').c_str()));
+  assert(queueProtocolMessage(std::string(SERIAL_FRAME_SIZE - 5, 'X').c_str()));
+  drain();
+  assert(count(Serial.output, "ST:TREE:WAITING_FOR_ALL_LANES:HEADS_UP:4:1,2,3,4:10000000:9999999:") == 1);
+  assert(count(Serial.output, "HB:4294967295:S:4294967295:STATE:WAITING_FOR_ALL_LANES:TOKEN:65535:") == 1);
+  assert(count(Serial.output, "EV:TREE:WAITING_FOR_ALL_LANES:S:4294967295:T:4294967295:") == 1);
+  assert(count(Serial.output, "EV:L4:RT:-2147483648:S:0:T:4294967295:") == 1);
+  size_t start = 0;
+  while (start < Serial.output.size()) {
+    const size_t end = Serial.output.find('\n', start);
+    assert(end != std::string::npos && end - start <= SERIAL_FRAME_SIZE - 2);
+    const auto frame = Serial.output.substr(start, end - start);
+    assert(frame.size() > 3 && frame[frame.size() - 3] == ':');
+    for (char c : frame) assert(c >= ' ' && c <= '~');
+    const auto payload = frame.substr(0, frame.size() - 3);
+    assert(calculateChecksum(payload.c_str()) == std::stoul(frame.substr(frame.size() - 2), nullptr, 16));
+    start = end + 1;
+  }
+  trackLengthInX1000 = DEFAULT_TRACK_LENGTH_IN_X1000;
+  speedTrapLengthInX1000 = DEFAULT_SPEED_TRAP_LENGTH_IN_X1000;
+  for (auto& dial : dialMs) dial = DEFAULT_DIAL_MS;
+  stagingToken = 0;
+  protocolSequence = 0;
+  std::cout << "Compact frame bounds, checksum, version and recovery tests passed.\n";
+}
+
 void singleArmTests() {
   resetTest(RaceMode::HeadsUp);
-  command("ARM:AUTO");
+  command("ARM:AUTO:13");
   stage(true);
   updateTree(0);
   assert(treeState == TreeState::StagingHold);
@@ -88,7 +153,7 @@ void singleArmTests() {
   stage(true);
   updateTree(testTimeMs + 10000);
   assert(treeState == TreeState::WaitingForAllLanes && !raceArmed);
-  command("ARM:AUTO");
+  command("ARM:AUTO:13");
   assert(raceArmed);
   command("RESET");
   stage(true);
@@ -103,7 +168,7 @@ void starterTests() {
       treeMode = tree;
       heatLaneMask = 1;
       stage(false);
-      command("ARM:MANUAL");
+      command("ARM:MANUAL:13");
       command("START_TREE:1");
       assert(!startAuthorized && treeState == TreeState::WaitingForAllLanes);
       stage(true);
@@ -126,19 +191,19 @@ void starterTests() {
       // A setup or ARM request must not replace an active race.
       starterButtonMode = false;
       const auto epoch = raceEpochUs;
-      command("SETUP:BEGIN");
-      command("ARM:MANUAL");
+      command("SETUP:BEGIN:13");
+      command("ARM:MANUAL:13");
       assert(!raceSetupHeld && !starterButtonMode && treeState == TreeState::RaceActive && raceEpochUs == epoch);
       assert(Serial.output.find("ERROR:STATE:SETUP") != std::string::npos);
       assert(Serial.output.find("ERROR:STATE:ARM") != std::string::npos);
       command("RESET");
-      command("SETUP:BEGIN");
+      command("SETUP:BEGIN:13");
       assert(raceSetupHeld);
       command("SETUP:CANCEL");
       assert(raceSetupHeld && Serial.output.find("ACK:SETUP:CANCEL") != std::string::npos);
       updateTree(testTimeMs);
       assert(treeState == TreeState::WaitingForAllLanes);
-      command("ARM:MANUAL");
+      command("ARM:MANUAL:13");
       assert(!raceSetupHeld);
       assert(starterButtonMode && treeState == TreeState::WaitingForAllLanes && !startAuthorized);
 #ifdef DRAG_DUE_CAPTURE
@@ -167,7 +232,7 @@ void starterTests() {
       assert(treeState == TreeState::RaceActive);
 
       command("RESET");
-      command("ARM:AUTO");
+      command("ARM:AUTO:13");
       assert(!starterButtonMode);
 #ifdef DRAG_DUE_CAPTURE
       testTimeMs += 3;
@@ -426,14 +491,14 @@ void heartbeatQuietTests() {
   startAuthorized = false;
   updateHeartbeat(1000);
   drain();
-  assert(Serial.output.find("HEARTBEAT:") != std::string::npos);
+  assert(Serial.output.find("HB:") != std::string::npos);
   Serial.output.clear();
   startAuthorized = true;
   updateHeartbeat(2000);
   updateHeartbeat(3000);
   drain();
   assert(count(Serial.output, "HEARTBEAT_QUIET") == 1);
-  assert(Serial.output.find("HEARTBEAT:3000") == std::string::npos);
+  assert(Serial.output.find("HB:3000") == std::string::npos);
   Serial.output.clear();
   treeState = TreeState::RaceActive;
   updateHeartbeat(4000);
@@ -442,7 +507,7 @@ void heartbeatQuietTests() {
   treeState = TreeState::ShowingResults;
   updateHeartbeat(4001);
   drain();
-  assert(Serial.output.find("HEARTBEAT:4001") != std::string::npos);
+  assert(Serial.output.find("HB:4001") != std::string::npos);
   Serial.output.clear();
   treeState = TreeState::StagingHold;
   starterButtonMode = false;
@@ -453,13 +518,14 @@ void heartbeatQuietTests() {
   treeState = TreeState::WaitingForAllLanes;
   updateHeartbeat(5001);
   drain();
-  assert(Serial.output.find("HEARTBEAT:5001") != std::string::npos);
+  assert(Serial.output.find("HB:5001") != std::string::npos);
   std::cout << "Heartbeat quiet/resume tests passed.\n";
 }
 #endif
 
 int main() {
   lightCacheTests();
+  compactProtocolTests();
   assert(DragBoard::validPinMap());
 #ifndef DRAG_DUE_CAPTURE
   selectiveRaceScanTests();
@@ -488,13 +554,13 @@ int main() {
     assert(treeState == TreeState::ShowingResults);
     drain();
     assert(droppedSerialMessageCount == 0);
-    assert(count(Serial.output, ":ELAPSED_US:") == 4);
-    assert(count(Serial.output, ":INTERVAL_1_UNAVAILABLE:") == 4);
-    assert(count(Serial.output, ":INTERVAL_2_UNAVAILABLE:") == 4);
-    assert(count(Serial.output, "RESULT:PLACE:") == 4);
-    assert(count(Serial.output, "EVENT:TREE:RACE_COMPLETE:") == 1);
-    assert(Serial.output.rfind("EVENT:TREE:RACE_COMPLETE:") > Serial.output.rfind("RESULT:"));
-    assert(count(Serial.output, "RESULT:WINNER:") == (mode == RaceMode::Bracket ? 1 : 0));
+    assert(count(Serial.output, ":ET:") == 4);
+    assert(count(Serial.output, ":I1_NA:") == 4);
+    assert(count(Serial.output, ":I2_NA:") == 4);
+    assert(count(Serial.output, "RES:PLACE:") == 4);
+    assert(count(Serial.output, "EV:TREE:RACE_COMPLETE:") == 1);
+    assert(Serial.output.rfind("EV:TREE:RACE_COMPLETE:") > Serial.output.rfind("RES:"));
+    assert(count(Serial.output, "RES:WINNER:") == (mode == RaceMode::Bracket ? 1 : 0));
   }
 
   resetTest(RaceMode::Bracket);
@@ -503,7 +569,7 @@ int main() {
   lanes[0].finishedAtUs = 10000000UL;
   prepareElapsedResult(0);
   drain();
-  assert(count(Serial.output, ":ELAPSED_US:") == 1);
+  assert(count(Serial.output, ":ET:") == 1);
   assert(count(Serial.output, "RACE_COMPLETE") == 0);
 
   for (bool foul : {false, true}) {
@@ -516,10 +582,10 @@ int main() {
     prepareRaceResults();
     enterState(TreeState::ShowingResults, 0);
     drain();
-    assert(count(Serial.output, "EVENT:TREE:RACE_COMPLETE:") == 1);
+    assert(count(Serial.output, "EV:TREE:RACE_COMPLETE:") == 1);
     assert(count(Serial.output, ":DNF:") == (foul ? 0 : 4));
     assert(count(Serial.output, ":FOUL:") == (foul ? 4 : 0));
-    assert(count(Serial.output, "RESULT:NO_WINNER:") == (foul ? 0 : 1));
+    assert(count(Serial.output, "RES:NO_WINNER:") == (foul ? 0 : 1));
   }
 
   resetTest(RaceMode::Bracket);

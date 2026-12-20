@@ -23,7 +23,9 @@ hardware-capable operation, which may automatically connect to a detected port.
 
 Choose **Test > Generate demo practice run** on the main window. Practice Pass
 Results displays simulated reaction, elapsed time, and speed for the selected
-lanes. Repeat the menu command for another pass. Practice lanes and optional
+lanes. Repeat the menu command for another pass, or in current source builds
+edit bracket dial-ins in Practice Pass Results and choose **Next Demo Pass**.
+Practice lanes and optional
 interval timers can be selected in **Configure > Race and track settings...**.
 The **Arm Practice Run** button is for real hardware, not simulated passes.
 

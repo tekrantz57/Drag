@@ -7,7 +7,7 @@ Mega interval capture, single-pass arming on both boards and panel host
 tests in CI. See [project status](docs/PROJECT_STATUS.md) and the
 [commissioning checklist](docs/COMMISSIONING_CHECKLIST.md).
 
-1. Validate the rewired six-sensor lane under the track. Repeat with light
+1. Repeat the successful six-sensor test with protocol 13. Test with light
    and dark guide flags. Look for false first edges as well as missed pulses.
 2. Measure before further Mega optimization. Drive all four lanes together
    with the pulse generator, vary phase and width, swap lane assignments and
@@ -49,7 +49,7 @@ DragWin ideas, not yet commitments:
   and record the raw pulse widths reported by Sensor Test at representative
   speeds. Cardboard interruptions have already validated all four sensors and
   produced complete passes.
-- Validate Mega 0.6.12 at the venue. October 19 tests captured finish pulses
+- Validate Mega 0.6.13 at the venue. October 19 tests captured finish pulses
   around 1.4-2.2 ms that were rejected by the old qualification; the physical
   speed-trap signal also missed raw detection on a powered pass. Source now
   captures intervals, trap and finish on the first sampled raw edge, leaving
@@ -136,9 +136,9 @@ DragWin ideas, not yet commitments:
 
 ## Dial-In Workflow
 
-- Per-pass practice dial-ins are editable alongside selected main-window lanes
-  before arming. They return to saved lane defaults after a pass is armed;
-  actual pass results retain the values sent. Verify on a controller and in
+- Practice dial-ins stay on the main window across passes until edited, the
+  lane's configured default changes, or DragWin restarts. Each armed pass
+  retains the values sent. Verify on a controller and in
   two- and four-lane practice. The practice results window opens after arming.
 - Make the tournament runner's existing editable `Dial` column more prominent;
   its per-run override already leaves the car's saved default unchanged. Show
@@ -167,8 +167,8 @@ DragWin ideas, not yet commitments:
 
 - Confirm the physical locations of Interval 1 and Interval 2 for each lane
   and record their distances from stage for later speed/acceleration analysis.
-- Reassess Mega SRAM under four-lane load. Firmware 0.6.12 uses 6,857 bytes
-  statically (83%); the remaining 1,335 bytes are not a measured stack margin.
+- Reassess Mega SRAM under four-lane load. Firmware 0.6.13 uses 3,768 bytes
+  statically (46%); the remaining 4,424 bytes are not a measured stack margin.
 
 ## Possible future controller
 

@@ -8,7 +8,7 @@ and result delivery are shared. `BoardProfile.h` supplies the pin map and identi
 `DueBeamSensor.h` supplies Due-only sensor interrupt capture. The Mega retains
 its polling implementation and original pin assignments.
 
-The current Due source identifies as `DRAG_MC_DUE`, version `0.1.4`, protocol `12`, MCU
+The current Due source identifies as `DRAG_MC_DUE`, version `0.1.5`, protocol `13`, MCU
 `SAM3X8E`. It is an experimental bench port, not a qualified race timer. A
 successful compile and simulated interrupt tests do not establish physical
 accuracy, minimum detectable pulse width, electrical compatibility, or four-lane
@@ -169,7 +169,7 @@ moving-car timing or simultaneous four-lane capture performance.
    meter. Ensure other inputs in the selected lane are held at a defined clear
    level; unselected lanes can remain disconnected with interrupts off.
 2. Upload the Due-target build only when ready, then connect DragWin and verify
-   `DRAG_MC_DUE`, version 0.1.4, protocol 12, MCU SAM3X8E in the serial log
+   `DRAG_MC_DUE`, version 0.1.5, protocol 13, MCU SAM3X8E in the serial log
    when testing the current source.
 3. Use Sensor Test, reset counts, and verify repeated blocks and clears on each
    connected input. Record pulse counts and widths. The meter cannot qualify

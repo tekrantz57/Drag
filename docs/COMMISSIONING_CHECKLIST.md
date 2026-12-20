@@ -39,8 +39,8 @@ Mode: __________  Tree: __________  Staged delay (ms): __________
 
 Start mode: Automatic / Starter Button __________
 
-For current-source hardware practice and tournament arming, install protocol 12
-firmware (Mega 0.6.12 or Due 0.1.4). For Starter Button mode, select Starter
+Update DragWin first, then install protocol 13 firmware (Mega 0.6.13 or Due
+0.1.5). Current DragWin also accepts protocol 12. For Starter Button mode, select Starter
 Button in Race Settings and arm the run. Verify Start Tree stays
 disabled until all participating lanes stage, becomes enabled then, and disables
 after clicking. Check the configured delay before amber. Deliberately roll out

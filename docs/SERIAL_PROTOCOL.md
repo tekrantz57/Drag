@@ -5,23 +5,28 @@ ASCII `0x20` through `0x7E` are not permitted inside a message.
 
 The serial link runs at 115200 baud.
 
-Current source firmware is Mega DragMC 0.6.12 / Due 0.1.4, protocol 12. Protocol 9 added optional
+Current source firmware is Mega DragMC 0.6.13 / Due 0.1.5, protocol 13. Protocol 9 added optional
 starter-button authorization. Protocol 10 captures speed-trap and finish on the
 first sampled raw blocked edge and adds requested scan-timing diagnostics. Pins,
 staging debounce, and Tree timing are unchanged.
 Protocol 11 adds lane-scoped monitoring and `CAPTURE` sensor status. The Due
 physically detaches unused inputs; the Mega retains polling and filters diagnostics.
 
-Protocol 12 adds acknowledged race setup. DragWin sends `SETUP:BEGIN`, waits for
-`ACK:SETUP:BEGIN`, then sends each setting and waits for the matching
-`ACK:SET:...` before sending `ARM:AUTO` or `ARM:MANUAL`. Setup holds the
+Protocol 12 introduced acknowledged setup. Protocol 13 adds compact replies
+and versioned arming. **Update DragWin first.** It accepts hardware setup only
+for recognized Mega/Due identities using 12 or 13. With 13, DragWin sends
+`SETUP:BEGIN:13`, waits for `ACK:SETUP:BEGIN:13`, then sends each setting and
+waits for the matching `ACK:SET:...` before sending `ARM:AUTO:13` or
+`ARM:MANUAL:13`. The ARM acknowledgement also echoes the suffix. With 12,
+omit the final `:13` on these commands and replies. Protocol 13 boards reject
+untagged setup/arm requests with `ERROR:SETUP:REQUIRES_PROTOCOL_13` rather
+than starting a race an old client cannot interpret. Setup holds the
 Tree until ARM succeeds. A live race, staging hold, or pending final results
 rejects setup and arming. If setup is interrupted, correct the error and
 retry setup from the beginning; the hold lasts until ARM, explicit RESET, or
 controller reboot. `SETUP:CANCEL` acknowledges cancellation while keeping the
 controller disarmed; a fresh setup and ARM or an explicit RESET releases the
 hold. RESET intentionally abandons the current controller race.
-DragWin requires protocol 12 for hardware practice and tournament arming.
 
 A finish or downstream timing edge is eligible only after a qualified launch.
 DragWin does not resume a partial result stream across a disconnect: a lost
@@ -39,6 +44,58 @@ final checksum colon. The checksum excludes that colon and the line ending.
 PING:10
 ACK:PING:63
 ```
+
+## Protocol 13 wire format
+
+DragWin records the actual wire line in the RAW log. After checksum validation
+it expands compact messages into the long field names in the reference below.
+The baud rate, units, physical lane numbers, XOR and LF framing are unchanged.
+Commands other than setup/arm and their ACKs keep the existing spellings.
+Unknown commands receive `ERROR:COMMAND:UNKNOWN`, not an echo of arbitrary input.
+
+Examples with checksums (append LF):
+
+```text
+EV:L1:A1:S:1234:T:1234567:2D
+RES:L1:ET:958800:S:1234:T:1234567:2D
+SN:1:SPEED_TRAP:IN:1:CAP:1:BLK:0:RAW:0:E:1000:US:1136:30
+```
+
+- HELLO keeps product, firmware, PROTO, MCU and LANES; `HEAT` replaces `HEAT_LANES`.
+- `HB:<ms>:S:<seq>:STATE:<state>:TOKEN:<token>` is the heartbeat.
+- `EV` and `RES` mean EVENT and RESULT. Every one ends with
+  `:S:<sequence>:T:<controller-ms>` before the checksum. TREE event names
+  are unchanged. `L1` through `L4` replace `LANE:1` through `LANE:4`, also in
+  `RES:PLACE:<place>:L4` and `RES:WINNER:L4`. `RES:NO_WINNER` has no lane.
+- `A1/A2/A3` are individual amber events. `RT` is signed reaction time.
+  `ET`, `BO`, `I1`, `I2`, `TRAP` are elapsed, breakout, interval 1/2 and
+  speed-trap times, all in microseconds. `MPH100` is hundredths of MPH.
+  `ET_NA`, `I1_NA`, `I2_NA`, `MPH_NA` indicate unavailable values;
+  `MPH_INVALID` means invalid speed. Other lane names such as FOUL and
+  VALID are unchanged.
+- `SN:<lane>:<sensor>:IN:<installed>:CAP:<capture>:BLK:<blocked>:RAW:<raw>:E:<edges>:US:<pulse-us|NONE>`.
+- `ST:TREE:<state>:<race-mode>:<lane-count>:<heat-list>:<track-in-x1000>:<trap-in-x1000>`.
+- `ST:SETTINGS:TREE:<tree>:DELAY:<ms>:STAGING:<mode>`.
+- `ST:L1:DIAL:<ms>:PRE:<prestage>:LATCH:<latched>:STG:<stage>:TRAP:<trap>:FIN:<finish>:FOUL:<foul>:DONE:<finished>`.
+  Other STATUS lines retain their full names.
+
+### Buffer audit
+
+The controller uses 24 fixed 72-byte transmit slots. Each allows 67 payload
+characters including metadata, three checksum characters, LF and a terminating
+NUL (not sent). Worst cases include 65 for the current Due HELLO, 66 for heartbeat,
+65 for tree status and sensor diagnostics. Queue insertion rejects overflow
+before publication. The 96-byte receive buffer allows 95 printable command
+characters including checksum. LF or CRLF terminates input. Overlong or
+nonprintable input is discarded through LF; bad checksums are rejected before
+dispatch. Do not pad fields or insert empty fields. XOR detects some, not all,
+corruption; it is not authentication.
+
+The three examples above take 29, 37 and 57 wire bytes versus 44, 55 and
+86 in protocol 12. These are encoded lengths, not measured scan-time gains.
+Before track deployment repeat the pulse-generator comparison with monitoring
+on and off, check sequence gaps, and run a two-lane handicap heat with both
+interval pairs, manual start, red light and a deliberate disconnect.
 
 ## Race modes
 
@@ -83,7 +140,7 @@ begins again without assigning a red light.
 
 `SET:START_MODE:MANUAL` selects starter authorization; `AUTO` is the power-up
 default. Mode changes are rejected during an active race or result delivery.
-`ARM:MANUAL` and `ARM:AUTO` choose the mode and arm exactly one pass.
+`ARM:MANUAL:13` and `ARM:AUTO:13` choose the mode and arm exactly one pass.
 Only waiting for lanes, showing results after delivery, or waiting for clear
 accept setup or ARM. Otherwise expect `ERROR:STATE:SETUP` or `ERROR:STATE:ARM`.
 On Mega 0.6.12 and Due 0.1.4, boot, RESET and completion leave racing disarmed.
@@ -121,6 +178,7 @@ accepts a later stage blockage even after the pre-stage beam has cleared.
 
 ## Windows-to-controller commands
 
+- `SETUP:BEGIN:13`, `SETUP:CANCEL`, `ARM:AUTO:13`, `ARM:MANUAL:13` (see version rules above)
 - `PING`
 - `IDENTIFY`
 - `STATUS`
@@ -149,11 +207,11 @@ accepts a later stage blockage even after the pre-stage beam has cleared.
 Race, Tree, staging-mode, lane, distance, staged-delay, and dial changes are
 accepted only outside staging and an active race.
 
-## Controller-to-Windows messages
+## Controller-to-Windows messages (expanded names)
 
 - `HELLO:DRAG_MC:<firmware-version>:PROTO:<protocol-version>:MCU:MEGA2560:LANES:<2|4>:HEAT_LANES:<list>`
 - Experimental Due race target uses the same commands and results with
-  `HELLO:DRAG_MC_DUE:0.1.4:PROTO:12:MCU:SAM3X8E:LANES:<2|4>:HEAT_LANES:<list>`
+  `HELLO:DRAG_MC_DUE:0.1.5:PROTO:13:MCU:SAM3X8E:LANES:<2|4>:HEAT_LANES:<list>`
   for the current source; older Due 0.1.2 uses protocol 11.
   It is not a Mega firmware-update target; see `DUE_PORT.md`. Due intervals,
   trap and finish use ISR raw-edge timestamps, while stage/pre-stage retain

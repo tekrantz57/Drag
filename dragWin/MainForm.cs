@@ -967,6 +967,7 @@ public sealed class MainForm : Form
                 Width = 84,
                 AccessibleName = $"Lane {lane + 1} practice dial-in"
             };
+            practiceDialInputs[lane].ValueChanged += (_, _) => UpdatePracticeControls();
         }
     }
 
@@ -1016,7 +1017,7 @@ public sealed class MainForm : Form
             check.Margin = new Padding(0, 5, 4, 5);
             laneControls.Controls.Add(check);
             laneControls.Controls.Add(practiceDialInputs[lane]);
-            toolTip.SetToolTip(practiceDialInputs[lane], "Dial-in for the next bracket practice pass (seconds); saved default is unchanged.");
+            toolTip.SetToolTip(practiceDialInputs[lane], "Bracket practice dial-in (seconds). Kept for this session without changing the saved default.");
             lanePanel.Controls.Add(laneControls);
         }
         practicePanel.Controls.Add(lanePanel, 0, 2);
@@ -1388,6 +1389,7 @@ public sealed class MainForm : Form
 
     private async Task StartPracticeSetupAsync()
     {
+        if (passResultsForm is { PassActive: true }) return;
         if (!client.IsConnected)
         {
             MessageBox.Show(this, "Connect to the controller first.", Text);
@@ -1417,7 +1419,6 @@ public sealed class MainForm : Form
         var manualStart = persistedSettings.ManualTreeStart;
         commands.Add(["ARM", manualStart ? "MANUAL" : "AUTO"]);
         var pass = BeginPracticePassResults(selectedLanes, dialMilliseconds: passDials);
-        pass.PrepareForArm();
         practiceStarter.Arm(manualStart);
         try { await client.ConfigureAndArmAsync(commands, pass.AcceptArmEvents); }
         catch (Exception exception) when (exception is IOException or InvalidOperationException or TimeoutException or UnauthorizedAccessException)
@@ -1429,15 +1430,16 @@ public sealed class MainForm : Form
             return;
         }
         if (IsDisposed) return;
+        if (!pass.IsDisposed) pass.ConfirmArm();
         firmwareUpdateGuard.CommandSent(commands[^1]);
         UpdatePracticeStartButton();
         SaveCurrentSettings();
-        ResetPracticeDials();
         AppendLog($"Practice setup sent for lane(s): {string.Join(", ", selectedLanes)}.");
     }
 
     private void DemoPracticeRun()
     {
+        if (passResultsForm is { PassActive: true }) return;
         practiceStarter.Cancel();
         UpdatePracticeStartButton();
         var laneCount = SelectedLaneCount();
@@ -1458,7 +1460,6 @@ public sealed class MainForm : Form
             bracketMode,
             splitSensorLanes: persistedSettings.IntervalTimerLanes).ToArray();
         var resultsForm = BeginPracticePassResults(selectedLanes, simulated: true, dialMilliseconds: laneDialMilliseconds);
-        ResetPracticeDials();
         resultsForm.ProcessMessages(messages);
 
         AppendLog($"DEMO: Practice run started for lane(s): {string.Join(", ", selectedLanes)}.");
@@ -1480,7 +1481,18 @@ public sealed class MainForm : Form
                 persistedSettings.VoiceAnnouncementsEnabled,
                 persistedSettings.SpeechVoiceName,
                 persistedSettings.SpeechBackend);
-            passResultsForm.FormClosed += (_, _) => passResultsForm = null;
+            passResultsForm.FormClosed += (_, _) =>
+            {
+                passResultsForm = null;
+                UpdateDialInputState();
+            };
+            passResultsForm.PassStateChanged += UpdateDialInputState;
+            passResultsForm.DialChanged += (lane, value) => practiceDialInputs[lane - 1].Value = value;
+            passResultsForm.ArmNextRequested += async simulate =>
+            {
+                if (simulate) DemoPracticeRun();
+                else await RunMainButtonActionAsync(startPracticeButton, StartPracticeSetupAsync);
+            };
             passResultsForm.StartTreeRequested += (_, _) => StartPracticeTree();
             passResultsForm.Show(this);
         }
@@ -1496,7 +1508,7 @@ public sealed class MainForm : Form
         passResultsForm.BeginPass(lanes, persistedSettings.IntervalTimerLanes, simulated,
             modeSelector.SelectedItem as string == "BRACKET"
                 ? dialMilliseconds
-                : null);
+                : null, awaitingArm: !simulated);
         UpdatePracticeStartButton();
         return passResultsForm;
     }
@@ -1643,11 +1655,13 @@ public sealed class MainForm : Form
         persistedSettings.VoiceAnnouncementsEnabled = dialog.VoiceAnnouncementsEnabled;
         persistedSettings.SpeechVoiceName = dialog.SpeechVoiceName;
         persistedSettings.SpeechBackend = dialog.SpeechBackend;
+        var newDefaults = dialog.DialSeconds;
         for (var lane = 0; lane < LaneCount; lane++)
         {
-            dialInputs[lane].Value = dialog.DialSeconds[lane];
+            if (dialInputs[lane].Value == newDefaults[lane]) continue;
+            dialInputs[lane].Value = newDefaults[lane];
+            practiceDialInputs[lane].Value = newDefaults[lane];
         }
-        ResetPracticeDials();
 
         UpdateDialInputState();
         SaveCurrentSettings();
@@ -1779,7 +1793,7 @@ public sealed class MainForm : Form
             return;
         }
 
-        // Controller status may contain a one-pass override, not a saved default.
+        // Controller status may contain a practice override, not a saved default.
     }
 
     private void SendCommand(params string[] parts)
@@ -2010,7 +2024,6 @@ public sealed class MainForm : Form
         treeModeSelector.Enabled = true;
         stagingModeSelector.Enabled = true;
         stagedDelayInput.Enabled = true;
-        startPracticeButton.Enabled = connected && controllerReady;
         UpdateDialInputState();
         UpdateConnectionLabel();
         connectionLabel.Refresh();
@@ -2024,8 +2037,11 @@ public sealed class MainForm : Form
             return;
         }
 
-        controllerReady = true;
-        startPracticeButton.Enabled = true;
+        if (!controllerReady)
+        {
+            controllerReady = true;
+            UpdateDialInputState();
+        }
         testSensorsMenuItem.Enabled = true;
         testLightsMenuItem.Enabled = true;
         RememberConnectedControllerPort();
@@ -2271,6 +2287,10 @@ public sealed class MainForm : Form
 
     private void UpdateDialInputState()
     {
+        var active = passResultsForm is { PassActive: true };
+        configureRaceMenuItem.Enabled = !active;
+        startPracticeButton.Enabled = !active && !mainActionRunning && client.IsConnected && controllerReady;
+        demoPracticeMenuItem.Enabled = !active && !mainActionRunning;
         var enabled = string.Equals(modeSelector.SelectedItem as string, "BRACKET", StringComparison.Ordinal);
         var laneCount = SelectedLaneCount();
         for (var lane = 0; lane < dialInputs.Length; lane++)
@@ -2284,7 +2304,7 @@ public sealed class MainForm : Form
             if (practiceLane is not null)
             {
                 var laneActive = LaneIsActive(lane, laneCount);
-                practiceLane.Enabled = laneActive;
+                practiceLane.Enabled = laneActive && !active;
                 if (!laneActive)
                 {
                     practiceLane.Checked = false;
@@ -2296,6 +2316,15 @@ public sealed class MainForm : Form
             }
             practiceDialInputs[lane].Enabled = enabled && practiceLane is { Enabled: true, Checked: true };
         }
+        UpdatePracticeControls();
+    }
+
+    private void UpdatePracticeControls()
+    {
+        if (passResultsForm is not { IsDisposed: false } pass) return;
+        var lanes = SelectedPracticeLanes(SelectedLaneCount());
+        pass.UpdatePracticeControls(PracticeDials(lanes), modeSelector.SelectedItem as string == "BRACKET",
+            client.IsConnected && controllerReady, mainActionRunning);
     }
 
     private Dictionary<int, int> PracticeDials(IEnumerable<int> lanes) => lanes.ToDictionary(

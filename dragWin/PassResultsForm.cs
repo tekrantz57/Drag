@@ -26,6 +26,15 @@ public sealed class PassResultsForm : Form
         Text = "No passes armed"
     };
     private readonly Dictionary<int, PassLaneResult> currentResults = [];
+    private readonly Button clearButton = new() { Text = "Clear", AutoSize = true, MinimumSize = new Size(70, 28) };
+    private readonly Button armNextButton = new() { Text = "Arm Next Pass", AutoSize = true, Enabled = false, MinimumSize = new Size(140, 32) };
+    private readonly FlowLayoutPanel practiceBar = new() { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(0, 0, 0, 6) };
+    private readonly Label practiceLabel = new() { AutoSize = true, Anchor = AnchorStyles.Left };
+    private readonly NumericUpDown[] nextDials = new NumericUpDown[4];
+    internal event Action<int, decimal>? DialChanged;
+    internal event Action? PassStateChanged;
+    internal event Action<bool>? ArmNextRequested;
+    internal bool PassActive => !passInterrupted && currentResults.Values.Any(result => !result.Complete);
     private readonly Button startTreeButton = new()
     {
         Text = "Start Tree",
@@ -81,7 +90,31 @@ public sealed class PassResultsForm : Form
         AddColumn("Outcome", "Outcome", 100);
         AddColumn("Source", "Source", 65);
 
-        var clearButton = new Button { Text = "Clear", AutoSize = true, MinimumSize = new Size(70, 28) };
+        UiStyles.ConfigurePrimaryButton(armNextButton, UiStyles.BlueAction);
+        practiceBar.Controls.Add(practiceLabel);
+        armNextButton.Click += (_, _) =>
+        {
+            if (armNextButton.Enabled && !PassActive) ArmNextRequested?.Invoke(currentPassSimulated);
+        };
+        for (int i = 0; i < nextDials.Length; i++)
+        {
+            var lane = i + 1;
+            var group = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 10, 0) };
+            group.Controls.Add(new Label { Text = $"Lane {lane}", AutoSize = true, Anchor = AnchorStyles.Left });
+            var dial = nextDials[i] = new NumericUpDown
+            {
+                DecimalPlaces = 3,
+                Increment = 0.001M,
+                Minimum = 0.100M,
+                Maximum = 60M,
+                Width = 90,
+                AccessibleName = $"Lane {lane} practice dial-in (seconds)"
+            };
+            dial.ValueChanged += (_, _) => DialChanged?.Invoke(lane, dial.Value);
+            group.Controls.Add(dial);
+            practiceBar.Controls.Add(group);
+        }
+        practiceBar.Controls.Add(armNextButton);
         var closeButton = new Button { Text = "Close", AutoSize = true, MinimumSize = new Size(80, 28) };
         clearButton.Click += (_, _) => ClearResults();
         closeButton.Click += (_, _) => Close();
@@ -131,16 +164,18 @@ public sealed class PassResultsForm : Form
         var layout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            RowCount = 3,
+            RowCount = 4,
             ColumnCount = 1,
             Padding = new Padding(12)
         };
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.Controls.Add(header, 0, 0);
-        layout.Controls.Add(resultsGrid, 0, 1);
-        layout.Controls.Add(footer, 0, 2);
+        layout.Controls.Add(practiceBar, 0, 1);
+        layout.Controls.Add(resultsGrid, 0, 2);
+        layout.Controls.Add(footer, 0, 3);
         Controls.Add(layout);
         CancelButton = closeButton;
 
@@ -153,11 +188,30 @@ public sealed class PassResultsForm : Form
         };
     }
 
+    internal void UpdatePracticeControls(IReadOnlyDictionary<int, int> dials, bool bracket, bool controllerReady, bool busy)
+    {
+        var active = PassActive;
+        practiceLabel.Text = dials.Count == 0 ? "No lanes selected" : bracket ? "Dial-in (s)" : "Heads-up";
+        for (int i = 0; i < nextDials.Length; i++)
+        {
+            var selected = dials.TryGetValue(i + 1, out var milliseconds);
+            var dial = nextDials[i];
+            dial.Parent!.Visible = selected;
+            dial.Visible = bracket;
+            dial.Enabled = selected && bracket && !active && !busy;
+            if (selected && dial.Value != milliseconds / 1000M) dial.Value = milliseconds / 1000M;
+        }
+        clearButton.Enabled = !active && !busy;
+        armNextButton.Text = currentPassSimulated ? "Next Demo Pass" : "Arm Next Pass";
+        armNextButton.Enabled = !busy && !active && dials.Count > 0 && (currentPassSimulated || controllerReady);
+    }
+
     public void BeginPass(
         IReadOnlyCollection<int> lanes,
         IReadOnlyCollection<int> splitSensorLanes,
         bool simulated = false,
-        IReadOnlyDictionary<int, int>? dialMilliseconds = null)
+        IReadOnlyDictionary<int, int>? dialMilliseconds = null,
+        bool awaitingArm = false)
     {
         ArgumentNullException.ThrowIfNull(lanes);
         if (lanes.Count == 0)
@@ -166,14 +220,12 @@ public sealed class PassResultsForm : Form
         }
 
         MarkIncompleteRows();
-        finishForm?.Close();
-        finishResult = null;
-        finishButton.Enabled = false;
+        if (!awaitingArm) ClearFinish();
         passDials = dialMilliseconds?.ToDictionary(pair => pair.Key, pair => pair.Value);
         currentPassSimulated = simulated;
         passInterrupted = false;
         passStarted = false;
-        passAcceptEvents = true;
+        passAcceptEvents = !awaitingArm;
         passConnectionGeneration = client.ConnectionGeneration;
         passArmedAt = DateTimeOffset.Now;
         startTreeButton.Enabled = false;
@@ -209,7 +261,8 @@ public sealed class PassResultsForm : Form
         }
         sessionSummary.Text =
             $"Pass {passNumber}  |  Lane{(lanes.Count == 1 ? "" : "s")} {string.Join(", ", lanes.Order())}";
-        Speak(RaceAnnouncementText.PracticeArmed(lanes));
+        PassStateChanged?.Invoke();
+        if (!awaitingArm) Speak(RaceAnnouncementText.PracticeArmed(lanes));
     }
 
     public void UpdateAnnouncementSettings(
@@ -270,8 +323,7 @@ public sealed class PassResultsForm : Form
             InterruptPass("Controller connection lost.");
     }
 
-    private bool HasActiveControllerPass() => !currentPassSimulated && !passInterrupted &&
-        currentResults.Values.Any(result => !result.Complete);
+    private bool HasActiveControllerPass() => !currentPassSimulated && PassActive;
 
     private void InterruptPass(string reason)
     {
@@ -281,9 +333,15 @@ public sealed class PassResultsForm : Form
         sessionSummary.Text = $"Pass interrupted: {reason}";
         foreach (var result in currentResults.Values)
             result.Row.Cells["Outcome"].Value = "Interrupted";
+        PassStateChanged?.Invoke();
     }
 
-    internal void PrepareForArm() => passAcceptEvents = false;
+    internal void ConfirmArm()
+    {
+        if (!HasActiveControllerPass()) return;
+        ClearFinish();
+        Speak(RaceAnnouncementText.PracticeArmed(currentResults.Keys));
+    }
     internal void AcceptArmEvents() => passAcceptEvents = true;
     internal void SetupFailed(string reason) => InterruptPass(reason);
 
@@ -291,7 +349,7 @@ public sealed class PassResultsForm : Form
     {
         if (HasActiveControllerPass() && client.ConnectionGeneration != passConnectionGeneration)
             InterruptPass("Controller connection changed.");
-        if (passInterrupted) return;
+        if (!PassActive) return;
         if (!passAcceptEvents && message.Type is "EVENT" or "RESULT") return;
         if (message.Type == "ERROR" && message.Parts.Count > 1 &&
             message.Parts[1] is "SERIAL_QUEUE_DROPPED" or "SENSOR_CAPTURE_NOISE" ||
@@ -420,8 +478,10 @@ public sealed class PassResultsForm : Form
                 laneResult.Complete = true;
                 UpdateRow(laneResult);
             }
-            if (finishResult is null)
+            PassStateChanged?.Invoke();
+            if (!passResultAnnounced)
             {
+                ClearFinish();
                 finishResult = new PassFinishResult($"Practice - Pass {passNumber}", currentPassSimulated,
                     currentResults.OrderBy(item => item.Key).Select(item =>
                     {
@@ -438,9 +498,6 @@ public sealed class PassResultsForm : Form
                     }).ToArray());
                 finishButton.Enabled = true;
                 if (Visible) ShowFinish();
-            }
-            if (!passResultAnnounced)
-            {
                 passResultAnnounced = true;
                 Speak(RaceAnnouncementText.PracticeComplete(currentResults.Select(item =>
                     new PracticeAnnouncementResult(
@@ -535,11 +592,16 @@ public sealed class PassResultsForm : Form
         }
     }
 
-    private void ClearResults()
+    private void ClearFinish()
     {
         finishForm?.Close();
         finishResult = null;
         finishButton.Enabled = false;
+    }
+
+    private void ClearResults()
+    {
+        ClearFinish();
         currentResults.Clear();
         resultsGrid.Rows.Clear();
         resultsGrid.Columns["Split1"]!.Visible = false;

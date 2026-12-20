@@ -16,8 +16,10 @@ internal static class FirmwareAvailabilityTests
         var update = Check(identity);
         Verify(update is { InstalledVersion: "0.6.7" } && update.AvailableVersion == mega.Manifest.FirmwareVersion, "Older Mega did not get its own package.");
         Verify(Check(identity with { FirmwareVersion = mega.Manifest.FirmwareVersion }) is null, "Equal firmware advertised an update.");
-        Verify(Check(identity with { FirmwareVersion = "0.6.10" }) is not null &&
-            Check(identity with { FirmwareVersion = "0.6.12" }) is null, "Numeric firmware update direction was wrong.");
+        var bundledVersion = Version.Parse(mega.Manifest.FirmwareVersion);
+        var newerVersion = new Version(bundledVersion.Major, bundledVersion.Minor, bundledVersion.Build + 1);
+        Verify(Check(identity with { FirmwareVersion = "0.6.12" }) is not null &&
+            Check(identity with { FirmwareVersion = newerVersion.ToString() }) is null, "Numeric firmware update direction was wrong.");
         var dueIdentity = new ControllerIdentity("DRAG_MC_DUE", "0.1.1", 11, "SAM3X8E");
         Verify(Check(dueIdentity)?.AvailableVersion == due.Manifest.FirmwareVersion, "Due was compared against Mega.");
         Verify(Check(dueIdentity with { FirmwareVersion = due.Manifest.FirmwareVersion }) is null, "Equal Due advertised update.");

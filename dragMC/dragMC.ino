@@ -13,7 +13,7 @@ constexpr uint8_t LIGHTS_PER_LANE = 7;
 constexpr uint8_t SENSORS_PER_LANE = 6;
 constexpr const char* FIRMWARE_NAME = DragBoard::Product;
 constexpr const char* FIRMWARE_VERSION = DragBoard::Version;
-constexpr uint8_t PROTOCOL_VERSION = 12;
+constexpr uint8_t PROTOCOL_VERSION = 13;
 
 enum LightIndex : uint8_t {
   PreStageLight,
@@ -60,7 +60,8 @@ constexpr unsigned long MIN_DIAL_MS = 100;
 constexpr unsigned long MAX_DIAL_MS = 60000;
 constexpr unsigned long DEFAULT_DIAL_MS = 10000;
 constexpr uint8_t SERIAL_QUEUE_CAPACITY = 24;
-constexpr uint8_t SERIAL_FRAME_SIZE = 136;
+// Protocol 13: up to 67 payload bytes (including metadata), ":HH", LF and NUL.
+constexpr uint8_t SERIAL_FRAME_SIZE = 72;
 constexpr uint8_t MAX_SERIAL_INPUT_BYTES_PER_LOOP = 32;
 constexpr uint8_t SERIAL_DIAGNOSTIC_RESERVED_SLOTS = 4;
 constexpr unsigned long HEARTBEAT_INTERVAL_MS = 1000;
@@ -273,8 +274,8 @@ uint8_t calculateChecksum(const char* payload) {
 }
 
 bool messageGetsSequenceMetadata(const char* payload) {
-  return strncmp(payload, "EVENT:", 6) == 0 ||
-         strncmp(payload, "RESULT:", 7) == 0;
+  return strncmp(payload, "EV:", 3) == 0 ||
+         strncmp(payload, "RES:", 4) == 0;
 }
 
 bool queueProtocolMessage(const char* payload) {
@@ -282,26 +283,24 @@ bool queueProtocolMessage(const char* payload) {
     return false;
   }
 
-  char sequencedPayload[SERIAL_FRAME_SIZE - 4];
-  const char* payloadToSend = payload;
+  // Build in the unpublished slot. Never checksum a truncated payload or
+  // consume a sequence number until the entire frame fits.
+  char* frame = serialOutputQueue[serialQueueTail];
+  constexpr size_t payloadCapacity = SERIAL_FRAME_SIZE - 4;
+  const size_t length = strlen(payload);
+  if (length >= payloadCapacity) return false;
+  memcpy(frame, payload, length + 1);
+  size_t used = length;
   if (messageGetsSequenceMetadata(payload)) {
-    snprintf(
-        sequencedPayload,
-        sizeof(sequencedPayload),
-        "%s:SEQ:%lu:MS:%lu",
-        payload,
-        static_cast<unsigned long>(++protocolSequence),
-        millis());
-    payloadToSend = sequencedPayload;
+    const uint32_t next = protocolSequence + 1U;
+    const int written = snprintf_P(frame + used, payloadCapacity - used,
+        PSTR(":S:%lu:T:%lu"), static_cast<unsigned long>(next), millis());
+    if (written < 0 || static_cast<size_t>(written) >= payloadCapacity - used) return false;
+    used += written;
+    protocolSequence = next;
   }
-
-  const uint8_t checksum = calculateChecksum(payloadToSend);
-  snprintf(
-      serialOutputQueue[serialQueueTail],
-      SERIAL_FRAME_SIZE,
-      "%s:%02X\n",
-      payloadToSend,
-      checksum);
+  const uint8_t checksum = calculateChecksum(frame);
+  snprintf_P(frame + used, SERIAL_FRAME_SIZE - used, PSTR(":%02X\n"), checksum);
   serialQueueTail = (serialQueueTail + 1) % SERIAL_QUEUE_CAPACITY;
   ++serialQueueCount;
   return true;
@@ -314,20 +313,23 @@ void sendProtocolMessage(const char* payload) {
 }
 
 void sendFlashProtocolMessage(PGM_P payload) {
-  char message[32];
-  strncpy_P(message, payload, sizeof(message) - 1);
-  message[sizeof(message) - 1] = '\0';
+  char message[40];
+  strncpy_P(message, payload, sizeof(message));
+  if (message[sizeof(message) - 1] != '\0') {
+    if (droppedSerialMessageCount < UINT_MAX) ++droppedSerialMessageCount;
+    return;
+  }
   sendProtocolMessage(message);
 }
 
 void sendHello() {
   char heatLanes[10];
-  char message[112];
+  char message[72];
   formatHeatLanes(heatLanes, sizeof(heatLanes));
-  snprintf(
+  snprintf_P(
       message,
       sizeof(message),
-      "HELLO:%s:%s:PROTO:%u:MCU:%s:LANES:%u:HEAT_LANES:%s",
+      PSTR("HELLO:%s:%s:PROTO:%u:MCU:%s:LANES:%u:HEAT:%s"),
       FIRMWARE_NAME,
       FIRMWARE_VERSION,
       PROTOCOL_VERSION,
@@ -338,11 +340,11 @@ void sendHello() {
 }
 
 void sendHeartbeat(const unsigned long nowMs) {
-  char message[96];
+  char message[72];
   snprintf_P(
       message,
       sizeof(message),
-      PSTR("HEARTBEAT:%lu:SEQ:%lu:STATE:%s:START_TOKEN:%u"),
+      PSTR("HB:%lu:S:%lu:STATE:%s:TOKEN:%u"),
       nowMs,
       static_cast<unsigned long>(protocolSequence),
       treeStateName(), stagingToken);
@@ -356,7 +358,7 @@ void updateHeartbeat(const unsigned long nowMs) {
   if (quiet) {
     if (!heartbeatQuiet) {
       heartbeatQuiet = true;
-      sendFlashProtocolMessage(PSTR("EVENT:TREE:HEARTBEAT_QUIET"));
+      sendFlashProtocolMessage(PSTR("EV:TREE:HEARTBEAT_QUIET"));
     }
     return;
   }
@@ -381,10 +383,10 @@ void queueDroppedMessageWarning() {
   const unsigned int droppedCount = droppedSerialMessageCount;
   droppedSerialMessageCount = 0;
   char message[48];
-  snprintf(
+  snprintf_P(
       message,
       sizeof(message),
-      "ERROR:SERIAL_QUEUE_DROPPED:%u",
+      PSTR("ERROR:SERIAL_QUEUE_DROPPED:%u"),
       droppedCount);
   sendProtocolMessage(message);
 }
@@ -419,7 +421,7 @@ void serviceSerialOutput() {
 
 void sendLaneEvent(const uint8_t lane, const char* event) {
   char message[64];
-  snprintf(message, sizeof(message), "EVENT:LANE:%u:%s", lane + 1, event);
+  snprintf_P(message, sizeof(message), PSTR("EV:L%u:%s"), lane + 1, event);
   sendProtocolMessage(message);
 }
 
@@ -560,16 +562,16 @@ void enterState(const TreeState newState, const unsigned long nowMs) {
       for (uint8_t lane = 0; lane < MAX_LANE_COUNT; ++lane) resultFieldCursor[lane] = 0;
       resultLaneCursor = 0;
       resetLaneResults();
-      sendProtocolMessage("EVENT:TREE:WAITING_FOR_ALL_LANES");
+      sendFlashProtocolMessage(PSTR("EV:TREE:WAITING_FOR_ALL_LANES"));
       break;
 
     case TreeState::StagingHold:
       startAuthorized = false;
       if (++stagingToken == 0) ++stagingToken;
-      sendProtocolMessage("EVENT:TREE:ALL_LANES_STAGED");
+      sendFlashProtocolMessage(PSTR("EV:TREE:ALL_LANES_STAGED"));
       if (starterButtonMode) {
         char message[48];
-        snprintf_P(message, sizeof(message), PSTR("EVENT:TREE:WAITING_FOR_START:%u"), stagingToken);
+        snprintf_P(message, sizeof(message), PSTR("EV:TREE:WAITING_FOR_START:%u"), stagingToken);
         sendProtocolMessage(message);
       }
       break;
@@ -580,8 +582,8 @@ void enterState(const TreeState newState, const unsigned long nowMs) {
       raceEpochUs = micros();
       sendProtocolMessage(
           raceMode == RaceMode::Bracket
-              ? "EVENT:TREE:BRACKET_START"
-              : "EVENT:TREE:HEADS_UP_START");
+              ? "EV:TREE:BRACKET_START"
+              : "EV:TREE:HEADS_UP_START");
       break;
 
     case TreeState::ShowingResults:
@@ -590,7 +592,7 @@ void enterState(const TreeState newState, const unsigned long nowMs) {
 
     case TreeState::WaitingForClear:
       turnOffRaceLights();
-      sendProtocolMessage("EVENT:TREE:WAITING_FOR_CLEAR");
+      sendFlashProtocolMessage(PSTR("EV:TREE:WAITING_FOR_CLEAR"));
       break;
   }
 }
@@ -715,15 +717,15 @@ void setLaneTreeStep(const uint8_t lane, const LaneTreeStep step) {
       break;
     case LaneTreeStep::Amber1:
       setLaneLight(lane, AmberLight1, true);
-      strcpy(event, "AMBER_1");
+      strcpy(event, "A1");
       break;
     case LaneTreeStep::Amber2:
       setLaneLight(lane, AmberLight2, true);
-      strcpy(event, "AMBER_2");
+      strcpy(event, "A2");
       break;
     case LaneTreeStep::Amber3:
       setLaneLight(lane, AmberLight3, true);
-      strcpy(event, "AMBER_3");
+      strcpy(event, "A3");
       break;
     case LaneTreeStep::Green:
       setLaneLight(lane, GreenLight, true);
@@ -774,24 +776,24 @@ void formatTrapSpeed(const uint8_t lane, char* message, const size_t size) {
   LaneRace& result = lanes[lane];
 
   if (!result.crossedSpeedTrap) {
-    snprintf(
-        message, size, "RESULT:LANE:%u:SPEED_UNAVAILABLE",
+    snprintf_P(
+        message, size, PSTR("RES:L%u:MPH_NA"),
         lane + 1);
     return;
   }
 
   const unsigned long trapUs = result.finishedAtUs - result.speedTrapAtUs;
   if (trapUs == 0 || trapUs > MAX_RACE_TIME_MS * 1000UL) {
-    snprintf(
-        message, size, "RESULT:LANE:%u:SPEED_INVALID", lane + 1);
+    snprintf_P(
+        message, size, PSTR("RES:L%u:MPH_INVALID"), lane + 1);
     return;
   }
 
   const float speedTrapInches = speedTrapLengthInX1000 / 1000.0F;
   const float mph =
       (speedTrapInches / (trapUs / 1000000.0F)) / 17.6F;
-  snprintf(
-      message, size, "RESULT:LANE:%u:SPEED_MPH_X100:%lu",
+  snprintf_P(
+      message, size, PSTR("RES:L%u:MPH100:%lu"),
       lane + 1, static_cast<unsigned long>(mph * 100.0F + 0.5F));
 }
 
@@ -837,8 +839,8 @@ void updateLaneRace(const uint8_t lane) {
     result.reactionUs = reactionUs;
     result.reactionAvailable = true;
     char message[48];
-    snprintf(
-        message, sizeof(message), "EVENT:LANE:%u:REACTION_US:%ld",
+    snprintf_P(
+        message, sizeof(message), PSTR("EV:L%u:RT:%ld"),
         lane + 1, static_cast<long>(reactionUs));
     sendProtocolMessage(message);
 
@@ -879,8 +881,8 @@ void updateLaneRace(const uint8_t lane) {
       result.split1AtUs = split1.blockedAtUs();
       result.crossedSplit1 = true;
       char message[56];
-      snprintf(
-          message, sizeof(message), "RESULT:LANE:%u:INTERVAL_1_US:%lu",
+      snprintf_P(
+          message, sizeof(message), PSTR("RES:L%u:I1:%lu"),
           lane + 1, result.split1AtUs - result.launchedAtUs);
       sendProtocolMessage(message);
     }
@@ -891,8 +893,8 @@ void updateLaneRace(const uint8_t lane) {
       result.split2AtUs = split2.blockedAtUs();
       result.crossedSplit2 = true;
       char message[56];
-      snprintf(
-          message, sizeof(message), "RESULT:LANE:%u:INTERVAL_2_US:%lu",
+      snprintf_P(
+          message, sizeof(message), PSTR("RES:L%u:I2:%lu"),
           lane + 1, result.split2AtUs - result.launchedAtUs);
       sendProtocolMessage(message);
     }
@@ -906,8 +908,8 @@ void updateLaneRace(const uint8_t lane) {
     sendLaneEvent(lane, "SPEED_TRAP");
     if (result.launched) {
       char message[60];
-      snprintf(
-          message, sizeof(message), "RESULT:LANE:%u:SPEED_TRAP_US:%lu",
+      snprintf_P(
+          message, sizeof(message), PSTR("RES:L%u:TRAP:%lu"),
           lane + 1, result.speedTrapAtUs - result.launchedAtUs);
       sendProtocolMessage(message);
     }
@@ -1046,11 +1048,11 @@ void serviceRaceResults() {
     while (resultFieldCursor[lane] < 9) {
       switch (resultFieldCursor[lane]) {
         case 0:
-          if (result.reactionAvailable) snprintf(message, sizeof(message),
-              "EVENT:LANE:%u:REACTION_US:%ld", lane + 1, static_cast<long>(result.reactionUs));
+          if (result.reactionAvailable) snprintf_P(message, sizeof(message),
+              PSTR("EV:L%u:RT:%ld"), lane + 1, static_cast<long>(result.reactionUs));
           break;
         case 1:
-          if (result.fouled) snprintf(message, sizeof(message), "EVENT:LANE:%u:FOUL", lane + 1);
+          if (result.fouled) snprintf_P(message, sizeof(message), PSTR("EV:L%u:FOUL"), lane + 1);
           break;
         case 2:
         case 3:
@@ -1058,36 +1060,36 @@ void serviceRaceResults() {
             const bool first = resultFieldCursor[lane] == 2;
             const bool crossed = first ? result.crossedSplit1 : result.crossedSplit2;
             const unsigned long atUs = first ? result.split1AtUs : result.split2AtUs;
-            if (crossed) snprintf(message, sizeof(message), "RESULT:LANE:%u:INTERVAL_%u_US:%lu",
+            if (crossed) snprintf_P(message, sizeof(message), PSTR("RES:L%u:I%u:%lu"),
                 lane + 1, first ? 1 : 2, atUs - result.launchedAtUs);
-            else snprintf(message, sizeof(message), "RESULT:LANE:%u:INTERVAL_%u_UNAVAILABLE",
+            else snprintf_P(message, sizeof(message), PSTR("RES:L%u:I%u_NA"),
                 lane + 1, first ? 1 : 2);
           }
           break;
         case 4:
-          if (result.launched && result.crossedSpeedTrap) snprintf(message, sizeof(message),
-              "RESULT:LANE:%u:SPEED_TRAP_US:%lu", lane + 1, result.speedTrapAtUs - result.launchedAtUs);
+          if (result.launched && result.crossedSpeedTrap) snprintf_P(message, sizeof(message),
+              PSTR("RES:L%u:TRAP:%lu"), lane + 1, result.speedTrapAtUs - result.launchedAtUs);
           break;
         case 5:
           if (result.finished) {
-            if (result.elapsedAvailable) snprintf(message, sizeof(message),
-                "RESULT:LANE:%u:ELAPSED_US:%lu", lane + 1, result.elapsedUs);
-            else snprintf(message, sizeof(message), "RESULT:LANE:%u:ELAPSED_UNAVAILABLE", lane + 1);
+            if (result.elapsedAvailable) snprintf_P(message, sizeof(message),
+                PSTR("RES:L%u:ET:%lu"), lane + 1, result.elapsedUs);
+            else snprintf_P(message, sizeof(message), PSTR("RES:L%u:ET_NA"), lane + 1);
           }
           break;
         case 6:
           if (result.elapsedAvailable) {
             if (raceMode == RaceMode::Bracket && result.elapsedUs < dialMs[lane] * 1000UL)
-              snprintf(message, sizeof(message), "RESULT:LANE:%u:BREAKOUT_US:%lu",
+              snprintf_P(message, sizeof(message), PSTR("RES:L%u:BO:%lu"),
                   lane + 1, dialMs[lane] * 1000UL - result.elapsedUs);
-            else snprintf(message, sizeof(message), "RESULT:LANE:%u:VALID", lane + 1);
+            else snprintf_P(message, sizeof(message), PSTR("RES:L%u:VALID"), lane + 1);
           }
           break;
         case 7:
           if (result.finished) formatTrapSpeed(lane, message, sizeof(message));
           break;
         case 8:
-          if (!result.fouled && !result.finished) snprintf(message, sizeof(message), "RESULT:LANE:%u:DNF", lane + 1);
+          if (!result.fouled && !result.finished) snprintf_P(message, sizeof(message), PSTR("RES:L%u:DNF"), lane + 1);
           break;
       }
       if (message[0] != '\0') {
@@ -1101,14 +1103,14 @@ void serviceRaceResults() {
 
   if (!raceResultsPending) return;
   if (resultPlaceCursor < placementCount) {
-    snprintf(message, sizeof(message), "RESULT:PLACE:%u:LANE:%u",
+    snprintf_P(message, sizeof(message), PSTR("RES:PLACE:%u:L%u"),
         resultPlaceCursor + 1, placementLanes[resultPlaceCursor] + 1);
   } else if (resultPlaceCursor == placementCount) {
-    if (placementCount == 0) strcpy(message, "RESULT:NO_WINNER");
-    else if (raceMode == RaceMode::Bracket) snprintf(message, sizeof(message),
-        "RESULT:WINNER:LANE:%u", placementLanes[0] + 1);
+    if (placementCount == 0) strcpy(message, "RES:NO_WINNER");
+    else if (raceMode == RaceMode::Bracket) snprintf_P(message, sizeof(message),
+        PSTR("RES:WINNER:L%u"), placementLanes[0] + 1);
   } else {
-    strcpy(message, "EVENT:TREE:RACE_COMPLETE");
+    strcpy(message, "EV:TREE:RACE_COMPLETE");
   }
   if (message[0] == '\0' || queueProtocolMessage(message)) {
     if (resultPlaceCursor > placementCount) {
@@ -1120,13 +1122,13 @@ void serviceRaceResults() {
 }
 
 void sendStatus() {
-  char message[132];
+  char message[72];
   char heatLanes[10];
   formatHeatLanes(heatLanes, sizeof(heatLanes));
-  snprintf(
+  snprintf_P(
       message,
       sizeof(message),
-      "STATUS:TREE:%s:MODE:%s:LANES:%u:HEAT_LANES:%s:TRACK_IN_X1000:%lu:TRAP_IN_X1000:%lu",
+      PSTR("ST:TREE:%s:%s:%u:%s:%lu:%lu"),
       treeStateName(),
       raceModeName(),
       activeLaneCount,
@@ -1135,9 +1137,9 @@ void sendStatus() {
       speedTrapLengthInX1000);
   sendProtocolMessage(message);
 
-  snprintf(
+  snprintf_P(
       message, sizeof(message),
-      "STATUS:SETTINGS:TREE:%s:STAGED_DELAY_MS:%lu:STAGING_MODE:%s",
+      PSTR("ST:SETTINGS:TREE:%s:DELAY:%lu:STAGING:%s"),
       treeModeName(), stagedDelayMs, stagingModeName());
   sendProtocolMessage(message);
 
@@ -1147,13 +1149,13 @@ void sendStatus() {
       starterButtonMode ? "MANUAL" : "AUTO", stagingToken, startAuthorized ? 1 : 0);
   sendProtocolMessage(message);
   formatSplitLanes(splitLanes, sizeof(splitLanes));
-  snprintf(message, sizeof(message), "STATUS:INTERVAL_LANES:%s", splitLanes);
+  snprintf_P(message, sizeof(message), PSTR("STATUS:INTERVAL_LANES:%s"), splitLanes);
   sendProtocolMessage(message);
 
   for (uint8_t lane = 0; lane < MAX_LANE_COUNT; ++lane) {
-    snprintf(
+    snprintf_P(
         message, sizeof(message),
-        "STATUS:LANE:%u:DIAL_MS:%lu:PRESTAGE:%u:PRESTAGE_LATCHED:%u:STAGE:%u:SPEED_TRAP:%u:FINISH:%u:FOUL:%u:FINISHED:%u",
+        PSTR("ST:L%u:DIAL:%lu:PRE:%u:LATCH:%u:STG:%u:TRAP:%u:FIN:%u:FOUL:%u:DONE:%u"),
         lane + 1, dialMs[lane],
         sensors[lane][PreStageSensor].isBlocked() ? 1 : 0,
         preStageLatched[lane] ? 1 : 0,
@@ -1163,9 +1165,9 @@ void sendStatus() {
         lanes[lane].fouled ? 1 : 0,
         lanes[lane].finished ? 1 : 0);
     sendProtocolMessage(message);
-    snprintf(
+    snprintf_P(
         message, sizeof(message),
-        "STATUS:INTERVALS:LANE:%u:ENABLED:%u:INTERVAL_1:%u:INTERVAL_2:%u",
+        PSTR("STATUS:INTERVALS:LANE:%u:ENABLED:%u:INTERVAL_1:%u:INTERVAL_2:%u"),
         lane + 1,
         laneHasSplitSensors(lane) ? 1 : 0,
         sensors[lane][Split1Sensor].isBlocked() ? 1 : 0,
@@ -1255,11 +1257,11 @@ void serviceSensorDiagnostics() {
 #else
     const uint8_t capture = 1;
 #endif
-    char message[132];
+    char message[72];
     if (beam.hasCompletedRawPulse()) {
       snprintf_P(
           message, sizeof(message),
-          PSTR("SENSOR:%u:%s:INSTALLED:%u:CAPTURE:%u:BLOCKED:%u:RAW:%u:EDGES:%lu:PULSE_US:%lu"),
+          PSTR("SN:%u:%s:IN:%u:CAP:%u:BLK:%u:RAW:%u:E:%lu:US:%lu"),
           lane + 1,
           SENSOR_NAMES[sensor],
           installed,
@@ -1271,7 +1273,7 @@ void serviceSensorDiagnostics() {
     } else {
       snprintf_P(
           message, sizeof(message),
-          PSTR("SENSOR:%u:%s:INSTALLED:%u:CAPTURE:%u:BLOCKED:%u:RAW:%u:EDGES:%lu:PULSE_US:NONE"),
+          PSTR("SN:%u:%s:IN:%u:CAP:%u:BLK:%u:RAW:%u:E:%lu:US:NONE"),
           lane + 1,
           SENSOR_NAMES[sensor],
           installed,
@@ -1344,7 +1346,7 @@ void stopLightTest(const bool acknowledge) {
 void processLightTestCommand(char* line) {
   if (strcmp_P(line, PSTR("LIGHT_TEST:START")) == 0) {
     if (!lightTestEnabled && treeState != TreeState::WaitingForAllLanes) {
-      sendProtocolMessage("ERROR:STATE:RACE_ACTIVE");
+      sendFlashProtocolMessage(PSTR("ERROR:STATE:RACE_ACTIVE"));
       return;
     }
     if (!lightTestEnabled) {
@@ -1406,8 +1408,8 @@ void processLightTestCommand(char* line) {
   setLaneLight(
       static_cast<uint8_t>(laneNumber - 1), light, stateText[0] == '1');
   char message[64];
-  snprintf(
-      message, sizeof(message), "ACK:LIGHT_TEST:SET:%ld:%s:%s",
+  snprintf_P(
+      message, sizeof(message), PSTR("ACK:LIGHT_TEST:SET:%ld:%s:%s"),
       laneNumber, lightText, stateText);
   sendProtocolMessage(message);
 }
@@ -1441,9 +1443,17 @@ bool settingsCanChange() {
          treeState == TreeState::WaitingForClear);
 }
 
+// All numeric settings have upper bounds below ULONG_MAX.
+unsigned long unsignedField(const char* text) {
+  if (*text < '0' || *text > '9') return ULONG_MAX;
+  char* end = nullptr;
+  const unsigned long value = strtoul(text, &end, 10);
+  return *end == '\0' ? value : ULONG_MAX;
+}
+
 void processSetCommand(char* line) {
   if (!settingsCanChange()) {
-    sendProtocolMessage("ERROR:STATE:RACE_ACTIVE");
+    sendFlashProtocolMessage(PSTR("ERROR:STATE:RACE_ACTIVE"));
     return;
   }
 
@@ -1456,7 +1466,7 @@ void processSetCommand(char* line) {
 
   if (setPart == nullptr || strcmp(setPart, "SET") != 0 ||
       setting == nullptr || value1 == nullptr || extra != nullptr) {
-    sendProtocolMessage("ERROR:COMMAND:SET");
+    sendFlashProtocolMessage(PSTR("ERROR:COMMAND:SET"));
     return;
   }
 
@@ -1466,11 +1476,11 @@ void processSetCommand(char* line) {
     } else if (strcmp(value1, "BRACKET") == 0) {
       raceMode = RaceMode::Bracket;
     } else {
-      sendProtocolMessage("ERROR:VALUE:MODE");
+      sendFlashProtocolMessage(PSTR("ERROR:VALUE:MODE"));
       return;
     }
     char message[32];
-    snprintf(message, sizeof(message), "ACK:SET:MODE:%s", raceModeName());
+    snprintf_P(message, sizeof(message), PSTR("ACK:SET:MODE:%s"), raceModeName());
     sendProtocolMessage(message);
     return;
   }
@@ -1481,11 +1491,11 @@ void processSetCommand(char* line) {
     } else if (strcmp(value1, "PRO") == 0) {
       treeMode = TreeMode::Pro;
     } else {
-      sendProtocolMessage("ERROR:VALUE:TREE");
+      sendFlashProtocolMessage(PSTR("ERROR:VALUE:TREE"));
       return;
     }
     char message[32];
-    snprintf(message, sizeof(message), "ACK:SET:TREE:%s", treeModeName());
+    snprintf_P(message, sizeof(message), PSTR("ACK:SET:TREE:%s"), treeModeName());
     sendProtocolMessage(message);
     return;
   }
@@ -1508,17 +1518,15 @@ void processSetCommand(char* line) {
   }
 
   if (strcmp(setting, "STAGED_DELAY") == 0 && value2 == nullptr) {
-    char* endPointer = nullptr;
-    const unsigned long requestedDelay = strtoul(value1, &endPointer, 10);
-    if (value1[0] == '\0' || endPointer == nullptr || *endPointer != '\0' ||
-        requestedDelay > MAX_STAGED_DELAY_MS) {
-      sendProtocolMessage("ERROR:VALUE:STAGED_DELAY");
+    const unsigned long requestedDelay = unsignedField(value1);
+    if (requestedDelay > MAX_STAGED_DELAY_MS) {
+      sendFlashProtocolMessage(PSTR("ERROR:VALUE:STAGED_DELAY"));
       return;
     }
     stagedDelayMs = requestedDelay;
     char message[40];
-    snprintf(
-        message, sizeof(message), "ACK:SET:STAGED_DELAY:%lu",
+    snprintf_P(
+        message, sizeof(message), PSTR("ACK:SET:STAGED_DELAY:%lu"),
         stagedDelayMs);
     sendProtocolMessage(message);
     return;
@@ -1530,7 +1538,7 @@ void processSetCommand(char* line) {
     } else if (strcmp(value1, "IN_ORDER") == 0) {
       stagingMode = StagingMode::InOrder;
     } else {
-      sendProtocolMessage("ERROR:VALUE:STAGING_MODE");
+      sendFlashProtocolMessage(PSTR("ERROR:VALUE:STAGING_MODE"));
       return;
     }
     for (uint8_t lane = 0; lane < MAX_LANE_COUNT; ++lane) {
@@ -1538,17 +1546,17 @@ void processSetCommand(char* line) {
     }
     updateStagingLights();
     char message[44];
-    snprintf(
-        message, sizeof(message), "ACK:SET:STAGING_MODE:%s",
+    snprintf_P(
+        message, sizeof(message), PSTR("ACK:SET:STAGING_MODE:%s"),
         stagingModeName());
     sendProtocolMessage(message);
     return;
   }
 
   if (strcmp(setting, "LANES") == 0 && value2 == nullptr) {
-    const unsigned long requestedCount = strtoul(value1, nullptr, 10);
+    const unsigned long requestedCount = unsignedField(value1);
     if (requestedCount != 2 && requestedCount != 4) {
-      sendProtocolMessage("ERROR:VALUE:LANES");
+      sendFlashProtocolMessage(PSTR("ERROR:VALUE:LANES"));
       return;
     }
     activeLaneCount = requestedCount;
@@ -1556,8 +1564,8 @@ void processSetCommand(char* line) {
     turnOffRaceLights();
     updateStagingLights();
     char message[24];
-    snprintf(
-        message, sizeof(message), "ACK:SET:LANES:%u", activeLaneCount);
+    snprintf_P(
+        message, sizeof(message), PSTR("ACK:SET:LANES:%u"), activeLaneCount);
     sendProtocolMessage(message);
     return;
   }
@@ -1567,18 +1575,18 @@ void processSetCommand(char* line) {
     char* laneSavePointer = nullptr;
     char* laneText = strtok_r(value1, ",", &laneSavePointer);
     while (laneText != nullptr) {
-      const unsigned long laneNumber = strtoul(laneText, nullptr, 10);
+      const unsigned long laneNumber = unsignedField(laneText);
       if (laneNumber < 1 || laneNumber > MAX_LANE_COUNT ||
           !laneIsActive(laneNumber - 1) ||
           (requestedMask & (1U << (laneNumber - 1))) != 0) {
-        sendProtocolMessage("ERROR:VALUE:HEAT_LANES");
+        sendFlashProtocolMessage(PSTR("ERROR:VALUE:HEAT_LANES"));
         return;
       }
       requestedMask |= 1U << (laneNumber - 1);
       laneText = strtok_r(nullptr, ",", &laneSavePointer);
     }
     if (requestedMask == 0) {
-      sendProtocolMessage("ERROR:VALUE:HEAT_LANES");
+      sendFlashProtocolMessage(PSTR("ERROR:VALUE:HEAT_LANES"));
       return;
     }
     heatLaneMask = requestedMask;
@@ -1587,7 +1595,7 @@ void processSetCommand(char* line) {
     char heatLanes[10];
     char message[36];
     formatHeatLanes(heatLanes, sizeof(heatLanes));
-    snprintf(message, sizeof(message), "ACK:SET:HEAT_LANES:%s", heatLanes);
+    snprintf_P(message, sizeof(message), PSTR("ACK:SET:HEAT_LANES:%s"), heatLanes);
     sendProtocolMessage(message);
     return;
   }
@@ -1598,17 +1606,17 @@ void processSetCommand(char* line) {
       char* laneSavePointer = nullptr;
       char* laneText = strtok_r(value1, ",", &laneSavePointer);
       while (laneText != nullptr) {
-        const unsigned long laneNumber = strtoul(laneText, nullptr, 10);
+        const unsigned long laneNumber = unsignedField(laneText);
         if (laneNumber < 1 || laneNumber > MAX_LANE_COUNT ||
             (requestedMask & (1U << (laneNumber - 1))) != 0) {
-          sendProtocolMessage("ERROR:VALUE:INTERVAL_LANES");
+          sendFlashProtocolMessage(PSTR("ERROR:VALUE:INTERVAL_LANES"));
           return;
         }
         requestedMask |= 1U << (laneNumber - 1);
         laneText = strtok_r(nullptr, ",", &laneSavePointer);
       }
       if (requestedMask == 0) {
-        sendProtocolMessage("ERROR:VALUE:INTERVAL_LANES");
+        sendFlashProtocolMessage(PSTR("ERROR:VALUE:INTERVAL_LANES"));
         return;
       }
     }
@@ -1618,29 +1626,29 @@ void processSetCommand(char* line) {
     char splitLanes[10];
     char message[40];
     formatSplitLanes(splitLanes, sizeof(splitLanes));
-    snprintf(message, sizeof(message), "ACK:SET:INTERVAL_LANES:%s", splitLanes);
+    snprintf_P(message, sizeof(message), PSTR("ACK:SET:INTERVAL_LANES:%s"), splitLanes);
     sendProtocolMessage(message);
     return;
   }
 
   if (strcmp(setting, "DISTANCES") == 0 && value2 != nullptr) {
-    const unsigned long requestedTrackLength = strtoul(value1, nullptr, 10);
-    const unsigned long requestedTrapLength = strtoul(value2, nullptr, 10);
+    const unsigned long requestedTrackLength = unsignedField(value1);
+    const unsigned long requestedTrapLength = unsignedField(value2);
     if (requestedTrackLength < MIN_TRACK_LENGTH_IN_X1000 ||
         requestedTrackLength > MAX_TRACK_LENGTH_IN_X1000 ||
         requestedTrapLength < MIN_SPEED_TRAP_LENGTH_IN_X1000 ||
         requestedTrapLength >= requestedTrackLength) {
-      sendProtocolMessage("ERROR:VALUE:DISTANCES");
+      sendFlashProtocolMessage(PSTR("ERROR:VALUE:DISTANCES"));
       return;
     }
 
     trackLengthInX1000 = requestedTrackLength;
     speedTrapLengthInX1000 = requestedTrapLength;
     char message[72];
-    snprintf(
+    snprintf_P(
         message,
         sizeof(message),
-        "ACK:SET:DISTANCES:%lu:%lu",
+        PSTR("ACK:SET:DISTANCES:%lu:%lu"),
         trackLengthInX1000,
         speedTrapLengthInX1000);
     sendProtocolMessage(message);
@@ -1648,55 +1656,67 @@ void processSetCommand(char* line) {
   }
 
   if (strcmp(setting, "DIAL") == 0 && value2 != nullptr) {
-    const unsigned long laneNumber = strtoul(value1, nullptr, 10);
-    const unsigned long valueMs = strtoul(value2, nullptr, 10);
+    const unsigned long laneNumber = unsignedField(value1);
+    const unsigned long valueMs = unsignedField(value2);
     if (laneNumber < 1 || laneNumber > MAX_LANE_COUNT ||
         !laneIsActive(laneNumber - 1) ||
         valueMs < MIN_DIAL_MS || valueMs > MAX_DIAL_MS) {
-      sendProtocolMessage("ERROR:VALUE:DIAL");
+      sendFlashProtocolMessage(PSTR("ERROR:VALUE:DIAL"));
       return;
     }
     dialMs[laneNumber - 1] = valueMs;
     char message[48];
-    snprintf(
-        message, sizeof(message), "ACK:SET:DIAL:%lu:%lu",
+    snprintf_P(
+        message, sizeof(message), PSTR("ACK:SET:DIAL:%lu:%lu"),
         laneNumber, valueMs);
     sendProtocolMessage(message);
     return;
   }
 
-  sendProtocolMessage("ERROR:COMMAND:SET");
+  sendFlashProtocolMessage(PSTR("ERROR:COMMAND:SET"));
 }
 
 void processCommand(char* line) {
   char* checksumSeparator = strrchr(line, ':');
   if (checksumSeparator == nullptr || strlen(checksumSeparator + 1) != 2) {
-    sendProtocolMessage("ERROR:CHECKSUM");
+    sendFlashProtocolMessage(PSTR("ERROR:CHECKSUM"));
     return;
   }
 
   const int8_t high = hexValue(checksumSeparator[1]);
   const int8_t low = hexValue(checksumSeparator[2]);
   if (high < 0 || low < 0) {
-    sendProtocolMessage("ERROR:CHECKSUM");
+    sendFlashProtocolMessage(PSTR("ERROR:CHECKSUM"));
     return;
   }
 
   const uint8_t received = static_cast<uint8_t>((high << 4) | low);
   *checksumSeparator = '\0';
   if (received != calculateChecksum(line)) {
-    sendProtocolMessage("ERROR:CHECKSUM");
+    sendFlashProtocolMessage(PSTR("ERROR:CHECKSUM"));
     return;
   }
 
-  if (strcmp_P(line, PSTR("SETUP:BEGIN")) == 0) {
+  // strtok_r would silently skip empty fields, including missing lane numbers.
+  for (const char* p = line; *p; ++p) {
+    if ((*p == ':' || *p == ',') && (p == line || !p[1] || p[1] == ':' || p[1] == ',')) {
+      sendFlashProtocolMessage(PSTR("ERROR:COMMAND:EMPTY_FIELD"));
+      return;
+    }
+  }
+
+  // Do not let an older DragWin arm a heat whose compact results it cannot read.
+  if (strcmp_P(line, PSTR("SETUP:BEGIN")) == 0 ||
+      strcmp_P(line, PSTR("ARM:MANUAL")) == 0 || strcmp_P(line, PSTR("ARM:AUTO")) == 0) {
+    sendFlashProtocolMessage(PSTR("ERROR:SETUP:REQUIRES_PROTOCOL_13"));
+  } else if (strcmp_P(line, PSTR("SETUP:BEGIN:13")) == 0) {
     if (!settingsCanChange()) {
       sendFlashProtocolMessage(PSTR("ERROR:STATE:SETUP"));
       return;
     }
     raceArmed = false;
     raceSetupHeld = true;
-    sendFlashProtocolMessage(PSTR("ACK:SETUP:BEGIN"));
+    sendFlashProtocolMessage(PSTR("ACK:SETUP:BEGIN:13"));
   } else if (strcmp_P(line, PSTR("SETUP:CANCEL")) == 0) {
     if (!raceSetupHeld || !settingsCanChange()) {
       sendFlashProtocolMessage(PSTR("ERROR:STATE:SETUP_CANCEL"));
@@ -1704,7 +1724,7 @@ void processCommand(char* line) {
     }
     // Cancelling setup never arms the tree.
     sendFlashProtocolMessage(PSTR("ACK:SETUP:CANCEL"));
-  } else if (strcmp_P(line, PSTR("ARM:MANUAL")) == 0 || strcmp_P(line, PSTR("ARM:AUTO")) == 0) {
+  } else if (strcmp_P(line, PSTR("ARM:MANUAL:13")) == 0 || strcmp_P(line, PSTR("ARM:AUTO:13")) == 0) {
     if (!settingsCanChange()) {
       sendFlashProtocolMessage(PSTR("ERROR:STATE:ARM"));
       return;
@@ -1715,12 +1735,11 @@ void processCommand(char* line) {
     stopLightTest(false);
     enterState(TreeState::WaitingForAllLanes, millis());
     refreshSensorCaptureScope();
-    sendFlashProtocolMessage(starterButtonMode ? PSTR("ACK:ARM:MANUAL") : PSTR("ACK:ARM:AUTO"));
+    sendFlashProtocolMessage(starterButtonMode ? PSTR("ACK:ARM:MANUAL:13") : PSTR("ACK:ARM:AUTO:13"));
   } else if (strncmp_P(line, PSTR("START_TREE:"), 11) == 0) {
-    char* end = nullptr;
-    const unsigned long token = strtoul(line + 11, &end, 10);
+    const unsigned long token = unsignedField(line + 11);
     if (!starterButtonMode || lightTestEnabled || treeState != TreeState::StagingHold ||
-        startAuthorized || !allLanesAreStaged() || end == line + 11 || *end != '\0' ||
+        startAuthorized || !allLanesAreStaged() ||
         token != stagingToken) {
       sendFlashProtocolMessage(PSTR("ERROR:STATE:START_TREE"));
       return;
@@ -1728,15 +1747,15 @@ void processCommand(char* line) {
     startAuthorized = true;
     stateStartedAtMs = millis();
     sendFlashProtocolMessage(PSTR("ACK:START_TREE"));
-    sendFlashProtocolMessage(PSTR("EVENT:TREE:START_AUTHORIZED"));
+    sendFlashProtocolMessage(PSTR("EV:TREE:START_AUTHORIZED"));
   } else if (strcmp(line, "PING") == 0) {
-    sendProtocolMessage("ACK:PING");
+    sendFlashProtocolMessage(PSTR("ACK:PING"));
   } else if (strcmp(line, "IDENTIFY") == 0) {
     sendHello();
   } else if (strcmp(line, "STATUS") == 0) {
     sendStatus();
   } else if (strcmp_P(line, PSTR("SCAN_DIAGNOSTICS")) == 0) {
-    char message[100];
+    char message[72];
     snprintf_P(message, sizeof(message),
         PSTR("STATUS:SCAN:MAX_GAP_US:%lu:MAX_DURATION_US:%lu"),
         maximumScanGapUs, maximumScanDurationUs);
@@ -1764,7 +1783,7 @@ void processCommand(char* line) {
         if (*list++ != ',' || *list == '\0') valid = false;
       }
     }
-    if (!valid) { sendProtocolMessage("ERROR:VALUE:SENSOR_MONITOR"); return; }
+    if (!valid) { sendFlashProtocolMessage(PSTR("ERROR:VALUE:SENSOR_MONITOR")); return; }
     const bool changed = sensorMonitorLaneMask != mask;
     sensorMonitorLaneMask = mask;
     if (changed) pendingSensorDiagnosticMask = 0;
@@ -1775,12 +1794,12 @@ void processCommand(char* line) {
     stopSensorMonitor();
   } else if (strcmp(line, "RESET_SENSOR_DIAGNOSTICS") == 0) {
     resetSensorDiagnostics();
-    sendProtocolMessage("ACK:RESET_SENSOR_DIAGNOSTICS");
+    sendFlashProtocolMessage(PSTR("ACK:RESET_SENSOR_DIAGNOSTICS"));
   } else if (strcmp(line, "RESET") == 0) {
     raceSetupHeld = false;
     raceArmed = false;
     stopLightTest(false);
-    sendProtocolMessage("ACK:RESET");
+    sendFlashProtocolMessage(PSTR("ACK:RESET"));
     enterState(TreeState::WaitingForAllLanes, millis());
     refreshSensorCaptureScope();
   } else if (strncmp_P(line, PSTR("LIGHT_TEST:"), 11) == 0) {
@@ -1788,9 +1807,8 @@ void processCommand(char* line) {
   } else if (strncmp(line, "SET:", 4) == 0) {
     processSetCommand(line);
   } else {
-    char message[112];
-    snprintf(message, sizeof(message), "ERROR:COMMAND:%s", line);
-    sendProtocolMessage(message);
+    // Unknown input can exceed a complete transmit slot; never echo arbitrary text.
+    sendFlashProtocolMessage(PSTR("ERROR:COMMAND:UNKNOWN"));
   }
 }
 
@@ -1799,19 +1817,22 @@ void updateSerialCommands() {
   static uint8_t length = 0;
   static bool overflowed = false;
   static bool invalidCharacters = false;
+  static bool sawCR = false;
 
   uint8_t processedByteCount = 0;
   while (Serial.available() > 0 &&
          processedByteCount < MAX_SERIAL_INPUT_BYTES_PER_LOOP) {
     ++processedByteCount;
     const char value = static_cast<char>(Serial.read());
-    if (value == '\r') continue;
+    if (sawCR && value != '\n') invalidCharacters = true;
+    sawCR = value == '\r';
+    if (sawCR) continue;
 
     if (value == '\n') {
       if (invalidCharacters) {
-        sendProtocolMessage("ERROR:COMMAND:INVALID_CHARACTERS");
+        sendFlashProtocolMessage(PSTR("ERROR:COMMAND:INVALID_CHARACTERS"));
       } else if (overflowed) {
-        sendProtocolMessage("ERROR:COMMAND:TOO_LONG");
+        sendFlashProtocolMessage(PSTR("ERROR:COMMAND:TOO_LONG"));
       } else if (length > 0) {
         buffer[length] = '\0';
         processCommand(buffer);
@@ -1824,7 +1845,7 @@ void updateSerialCommands() {
 
     const uint8_t byteValue = static_cast<uint8_t>(value);
     if (byteValue < 0x20 || byteValue > 0x7E) {
-      if (length > 0) invalidCharacters = true;
+      invalidCharacters = true;
       continue;
     }
     if (overflowed || invalidCharacters) continue;
@@ -1848,7 +1869,7 @@ void updateTree(const unsigned long nowMs) {
 
     case TreeState::StagingHold:
       if (!allLanesAreStaged()) {
-        sendProtocolMessage("EVENT:TREE:STAGING_ABORTED");
+        sendFlashProtocolMessage(PSTR("EV:TREE:STAGING_ABORTED"));
         enterState(TreeState::WaitingForAllLanes, nowMs);
       } else if ((!starterButtonMode || startAuthorized) &&
                  nowMs - stateStartedAtMs >= stagedDelayMs) {
@@ -1925,7 +1946,7 @@ void scanSensors(const unsigned long nowMs) {
       if (serialQueueCount < SERIAL_QUEUE_CAPACITY - SERIAL_DIAGNOSTIC_RESERVED_SLOTS &&
           sensors[lane][sensor].takeNoiseWarning()) {
         char message[88];
-        snprintf(message, sizeof(message), "ERROR:SENSOR_CAPTURE_NOISE:LANE:%u:SENSOR:%s", lane + 1, SENSOR_NAMES[sensor]);
+        snprintf_P(message, sizeof(message), PSTR("ERROR:SENSOR_CAPTURE_NOISE:LANE:%u:SENSOR:%s"), lane + 1, SENSOR_NAMES[sensor]);
         sendProtocolMessage(message);
       }
 #endif

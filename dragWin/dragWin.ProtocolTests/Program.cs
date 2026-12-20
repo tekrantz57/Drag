@@ -32,6 +32,7 @@ if (args.Contains("--heartbeat-quiet", StringComparer.Ordinal))
     return;
 }
 
+CompactProtocolTests.Run();
 if (args.Contains("--serial-receive", StringComparer.Ordinal))
 {
     SerialReceiveQueueTests.Run();
@@ -312,9 +313,9 @@ Assert(!dueLightTestIdentity.IsExpectedDragMc("0.6.4"),
     "The legacy Mega identity predicate must not accept a Due diagnostic identity.");
 
 var firmwarePackagePath = FindRepositoryFile(
-    Path.Combine("dragMC", "dist", "DragMC-mega-0.6.12.dragfw"));
+    Path.Combine("dragMC", "dist", "DragMC-mega-0.6.13.dragfw"));
 var firmwarePackage = ControllerFirmwarePackage.Load(firmwarePackagePath);
-AssertEqual("0.6.12", firmwarePackage.Manifest.FirmwareVersion);
+AssertEqual("0.6.13", firmwarePackage.Manifest.FirmwareVersion);
 AssertEqual("ARDUINO_MEGA_2560", firmwarePackage.Manifest.BoardProfile);
 AssertEqual("atmega2560", firmwarePackage.Manifest.Mcu);
 var packageHash = Convert.ToHexString(SHA256.HashData(firmwarePackage.ImageBytes));

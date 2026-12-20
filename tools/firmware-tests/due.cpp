@@ -115,7 +115,7 @@ int main() {
   assert(testInterruptMask == 1);
   testInterruptMask = 0;
   command("IDENTIFY");
-  assert(Serial.output.find("HELLO:DRAG_MC_DUE:0.1.4:PROTO:12:MCU:SAM3X8E") != std::string::npos);
+  assert(Serial.output.find("HELLO:DRAG_MC_DUE:0.1.5:PROTO:13:MCU:SAM3X8E") != std::string::npos);
   // Simulate all 24 disconnected inputs toggling without any main-loop time.
   stage(false);
   for (uint8_t lane = 0; lane < 4; ++lane) {
@@ -161,11 +161,11 @@ int main() {
 
   command("SET:HEAT_LANES:1");
   command("SENSOR_MONITOR:START:4");
-  command("ARM:MANUAL");
+  command("ARM:MANUAL:13");
   assert(sensors[0][FinishSensor].isEnabled() && !sensors[3][FinishSensor].isEnabled());
   edge(0, FinishSensor, true, 90000);
   edge(0, FinishSensor, false, 90100);
-  command("ARM:MANUAL");
+  command("ARM:MANUAL:13");
   scanSensors(testTimeMs);
   assert(!sensors[0][FinishSensor].becameBlocked());
   assert(sensors[0][FinishSensor].blockedEdgeCount() == 1);
