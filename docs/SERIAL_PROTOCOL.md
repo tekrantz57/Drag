@@ -5,7 +5,7 @@ ASCII `0x20` through `0x7E` are not permitted inside a message.
 
 The serial link runs at 115200 baud.
 
-Current source firmware is Mega DragMC 0.6.13 / Due 0.1.5, protocol 13. Protocol 9 added optional
+Current source firmware is Mega DragMC 0.6.13 / Due 0.1.6, protocol 13. Protocol 9 added optional
 starter-button authorization. Protocol 10 captures speed-trap and finish on the
 first sampled raw blocked edge and adds requested scan-timing diagnostics. Pins,
 staging debounce, and Tree timing are unchanged.
@@ -211,7 +211,7 @@ accepted only outside staging and an active race.
 
 - `HELLO:DRAG_MC:<firmware-version>:PROTO:<protocol-version>:MCU:MEGA2560:LANES:<2|4>:HEAT_LANES:<list>`
 - Experimental Due race target uses the same commands and results with
-  `HELLO:DRAG_MC_DUE:0.1.5:PROTO:13:MCU:SAM3X8E:LANES:<2|4>:HEAT_LANES:<list>`
+  `HELLO:DRAG_MC_DUE:0.1.6:PROTO:13:MCU:SAM3X8E:LANES:<2|4>:HEAT_LANES:<list>`
   for the current source; older Due 0.1.2 uses protocol 11.
   It is not a Mega firmware-update target; see `DUE_PORT.md`. Due intervals,
   trap and finish use ISR raw-edge timestamps, while stage/pre-stage retain
@@ -221,6 +221,9 @@ accepted only outside staging and an active race.
   disables a pin after 32 ISR callbacks without a main-loop snapshot. Capture
   stays disabled until `RESET_SENSOR_DIAGNOSTICS` or reboot. Fix/bias the input
   before reset; a required sensor fault prevents that lane's race capture.
+  Due 0.1.6 rejects ARM with this same error instead of ACK if an installed
+  input in the selected heat is still quarantined. Check wiring, use Sensor
+  Test > Reset Counts, verify capture and re-arm. Inactive lanes are ignored.
 - `HEARTBEAT:<controller-millis>:SEQ:<last-event-sequence>:STATE:<state>`
 - Mega 0.6.9 emits `EVENT:TREE:HEARTBEAT_QUIET` when it begins deferring
   heartbeats during an automatic staged hold or after a manual start is

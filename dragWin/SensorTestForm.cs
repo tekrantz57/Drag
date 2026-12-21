@@ -573,9 +573,9 @@ public sealed class SensorTestForm : Form
         if (captureStates[laneIndex, sensorIndex] == false)
         {
             var disabledLabel = stateLabels[laneIndex, sensorIndex];
-            disabledLabel.Text = $"{PinName(laneIndex, sensorIndex)}\r\nCapture disabled";
-            disabledLabel.BackColor = Color.FromArgb(235, 235, 235);
-            disabledLabel.ForeColor = Color.DimGray;
+            disabledLabel.Text = $"{PinName(laneIndex, sensorIndex)}\r\nCapture disabled\r\nReset Counts";
+            disabledLabel.BackColor = Color.MistyRose;
+            disabledLabel.ForeColor = Color.DarkRed;
             return;
         }
         var rawBlocked = rawBlockedStates[laneIndex, sensorIndex];

@@ -150,6 +150,10 @@ DragWin ideas, not yet commitments:
 
 ## Venue rule decisions
 
+- Ask Randy: In a two-lane bracket race, if one driver red-lights and the
+  other gets a DNF, who wins and advances, if anyone? Should they rerun?
+  In the 2026-12-20 Due/HUB75 bench test, Lane 4 red-lit, Lane 1 timed out,
+  and the controller declared Lane 4 the winner.
 - Decide whether to enable a staging timeout after one or more lanes stage.
   The current controller waits indefinitely until every participating lane is
   staged, then uses the operator-configured staged delay.

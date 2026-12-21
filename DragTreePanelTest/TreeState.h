@@ -10,8 +10,9 @@ static_assert(DRAG_TREE_PANEL_COUNT == 1 || DRAG_TREE_PANEL_COUNT == 2, "Select 
 namespace TreePanel {
 constexpr unsigned PanelCount = DRAG_TREE_PANEL_COUNT;
 constexpr unsigned LaneCount = PanelCount * 2;
-enum class Signal : uint8_t { Idle, Amber1, Amber2, Amber3, Go, Foul };
+enum class Signal : uint8_t { Idle, Amber1, Amber2, Amber3, Go, Foul, Pro };
 struct Lane {
+  uint8_t testLights = 0;
   bool pre = false, stage = false, win = false;
   Signal signal = Signal::Idle;
   char rt[5] = {}, et[5] = {}, idle[5] = {};

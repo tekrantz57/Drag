@@ -13,7 +13,7 @@ See `TRY_DEMO.md`; four-lane physical validation is still pending.
 
 ## Current Source
 
-- DragMC Mega 0.6.13 and experimental Due 0.1.5 use printable
+- DragMC Mega 0.6.13 and experimental Due 0.1.6 use printable
   [protocol 13](SERIAL_PROTOCOL.md#protocol-13-wire-format). Update DragWin
   first; it supports protocols 12 and 13 for practice and tournament arming.
   Setup is acknowledged and held until ARM; incomplete or interrupted results
@@ -30,11 +30,14 @@ See `TRY_DEMO.md`; four-lane physical validation is still pending.
   qualify, the operator must rerun the heat. See [tournament rules](TOURNAMENTS.md).
 - GitHub source validation now includes both HUB75 panel configurations
   using host simulations, not physical panels. See the [review backlog](../TODO.md#review-priorities).
-- The standalone HUB75 tree prototype has been demonstrated on one physical
-  Waveshare panel. Its newer non-pro one-amber-at-a-time display, winner flag,
-  and optional purple foul X have host tests; record physical verification of
-  the latest revisions separately. Dual-panel chaining and race-controller
-  integration, including visible-light timing, remain unverified.
+- Due 0.1.6 rejects arming if a required sensor is still disabled by noise.
+  DragWin identifies the lane and sensor and directs the operator to Reset Counts.
+  Both starter buttons now have a muted disabled state. Practice shows the
+  selected lanes' session dial-ins together without modifying saved defaults.
+- [One-panel Due bench results](../DragTreePanelTest/README.md#bench-record-2026-12-20):
+  independent bracket starts, foul isolation and disconnect recovery worked
+  with the opt-in 0.1.5 bench build. Normal packages retain the conventional
+  tree only. Dual panels, optical latency and live racing remain unverified.
 
 ## Completed
 

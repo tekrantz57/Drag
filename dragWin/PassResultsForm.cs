@@ -35,7 +35,7 @@ public sealed class PassResultsForm : Form
     internal event Action? PassStateChanged;
     internal event Action<bool>? ArmNextRequested;
     internal bool PassActive => !passInterrupted && currentResults.Values.Any(result => !result.Complete);
-    private readonly Button startTreeButton = new()
+    private readonly TreeStartButton startTreeButton = new()
     {
         Text = "Start Tree",
         AutoSize = true,
@@ -99,15 +99,23 @@ public sealed class PassResultsForm : Form
         for (int i = 0; i < nextDials.Length; i++)
         {
             var lane = i + 1;
-            var group = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 10, 0) };
-            group.Controls.Add(new Label { Text = $"Lane {lane}", AutoSize = true, Anchor = AnchorStyles.Left });
+            var group = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                Margin = new Padding(0, 0, 12, 0)
+            };
+            group.Controls.Add(new Label { Text = $"Lane {lane}", AutoSize = true, ForeColor = UiStyles.BlueAction });
             var dial = nextDials[i] = new NumericUpDown
             {
                 DecimalPlaces = 3,
                 Increment = 0.001M,
                 Minimum = 0.100M,
                 Maximum = 60M,
-                Width = 90,
+                Width = 104,
+                TextAlign = HorizontalAlignment.Right,
                 AccessibleName = $"Lane {lane} practice dial-in (seconds)"
             };
             dial.ValueChanged += (_, _) => DialChanged?.Invoke(lane, dial.Value);
@@ -115,12 +123,12 @@ public sealed class PassResultsForm : Form
             practiceBar.Controls.Add(group);
         }
         practiceBar.Controls.Add(armNextButton);
+        armNextButton.Anchor = AnchorStyles.Bottom;
         var closeButton = new Button { Text = "Close", AutoSize = true, MinimumSize = new Size(80, 28) };
         clearButton.Click += (_, _) => ClearResults();
         closeButton.Click += (_, _) => Close();
         finishButton.Click += (_, _) => ShowFinish();
         Disposed += (_, _) => finishForm?.Dispose();
-        UiStyles.ConfigurePrimaryButton(startTreeButton, UiStyles.GreenAction);
         startTreeButton.Click += (_, _) =>
         {
             if (!startTreeButton.Enabled) return;
@@ -191,7 +199,7 @@ public sealed class PassResultsForm : Form
     internal void UpdatePracticeControls(IReadOnlyDictionary<int, int> dials, bool bracket, bool controllerReady, bool busy)
     {
         var active = PassActive;
-        practiceLabel.Text = dials.Count == 0 ? "No lanes selected" : bracket ? "Dial-in (s)" : "Heads-up";
+        practiceLabel.Text = dials.Count == 0 ? "No lanes selected" : bracket ? "Practice dial-ins (s)" : "Heads-up";
         for (int i = 0; i < nextDials.Length; i++)
         {
             var selected = dials.TryGetValue(i + 1, out var milliseconds);
@@ -259,6 +267,8 @@ public sealed class PassResultsForm : Form
             };
             UpdateRow(currentResults[lane]);
         }
+        sessionSummary.BackColor = Color.Transparent;
+        sessionSummary.ForeColor = SystemColors.GrayText;
         sessionSummary.Text =
             $"Pass {passNumber}  |  Lane{(lanes.Count == 1 ? "" : "s")} {string.Join(", ", lanes.Order())}";
         PassStateChanged?.Invoke();
@@ -331,6 +341,8 @@ public sealed class PassResultsForm : Form
         passInterrupted = true;
         startTreeButton.Enabled = false;
         sessionSummary.Text = $"Pass interrupted: {reason}";
+        sessionSummary.BackColor = Color.MistyRose;
+        sessionSummary.ForeColor = Color.DarkRed;
         foreach (var result in currentResults.Values)
             result.Row.Cells["Outcome"].Value = "Interrupted";
         PassStateChanged?.Invoke();
@@ -355,7 +367,7 @@ public sealed class PassResultsForm : Form
             message.Parts[1] is "SERIAL_QUEUE_DROPPED" or "SENSOR_CAPTURE_NOISE" ||
             message.Type == "HEARTBEAT" && message.Parts.Contains("WAITING_FOR_CLEAR"))
         {
-            InterruptPass(message.Type == "ERROR" ? string.Join(':', message.Parts) :
+            InterruptPass(message.Type == "ERROR" ? message.ErrorDescription() :
                 "Controller ended the pass without delivering complete results.");
             return;
         }

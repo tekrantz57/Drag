@@ -115,7 +115,7 @@ int main() {
   assert(testInterruptMask == 1);
   testInterruptMask = 0;
   command("IDENTIFY");
-  assert(Serial.output.find("HELLO:DRAG_MC_DUE:0.1.5:PROTO:13:MCU:SAM3X8E") != std::string::npos);
+  assert(Serial.output.find("HELLO:DRAG_MC_DUE:0.1.6:PROTO:13:MCU:SAM3X8E") != std::string::npos);
   // Simulate all 24 disconnected inputs toggling without any main-loop time.
   stage(false);
   for (uint8_t lane = 0; lane < 4; ++lane) {
@@ -147,6 +147,17 @@ int main() {
   command("SENSOR_MONITOR:START:1");
   assert(sensors[0][PreStageSensor].isEnabled() && sensors[0][FinishSensor].isEnabled());
   assert(!sensors[0][Split1Sensor].isEnabled() && !sensors[1][PreStageSensor].isEnabled());
+  for (uint8_t i=0; i<32; ++i) edge(0,StageSensor,(i%2)==0,2000U+i);
+  scanSensors(testTimeMs);
+  command("SENSOR_MONITOR:STOP");
+  assert(!sensors[0][StageSensor].isEnabled());
+  Serial.output.clear();
+  command("ARM:MANUAL:13");
+  assert(!raceArmed && Serial.output.find("ERROR:SENSOR_CAPTURE_NOISE:LANE:1:SENSOR:STAGE")!=std::string::npos);
+  command("RESET_SENSOR_DIAGNOSTICS");
+  command("ARM:MANUAL:13");
+  assert(raceArmed);
+  command("RESET");
   command("SENSOR_MONITOR:START:4");
   assert(!sensors[0][FinishSensor].isEnabled() && sensors[3][FinishSensor].isEnabled());
   command("SENSOR_MONITOR:START:4,");

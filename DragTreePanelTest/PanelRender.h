@@ -73,6 +73,13 @@ class Renderer {
     }
     for (unsigned i=0; i<LaneCount; ++i) {
       const Lane& lane=state.lane[i]; const int x=i*16;
+      if (lane.testLights) {
+        // Seven separate positions so even "all on" is unambiguous.
+        for (unsigned bit=0; bit<7; ++bit)
+          if (lane.testLights & (1U<<bit))
+            circle(x+8,5+9*bit,4,bit<2 ? white : bit<5 ? amber : bit==5 ? green : red);
+        continue;
+      }
       if (lane.signal == Signal::Go || lane.signal == Signal::Foul) {
         rect(x,0,16,64,lane.signal == Signal::Go ? green : red);
         if (lane.signal == Signal::Foul && state.animations) {
@@ -100,6 +107,8 @@ class Renderer {
         if (lane.stage) circle(x+8,14,2,white);
         const int which = lane.signal == Signal::Amber1 ? 0 : lane.signal == Signal::Amber2 ? 1 : lane.signal == Signal::Amber3 ? 2 : -1;
         if (which >= 0) circle(x+8, 24+which*15, 6, amber);
+        if (lane.signal == Signal::Pro)
+          for (int light=0; light<3; ++light) circle(x+8,24+light*15,6,amber);
         if (lane.signal == Signal::Idle && lane.idle[0] && !(state.timing && lane.rt[0])) text(x+1,56,lane.idle,white);
       }
       const uint16_t ink = lane.signal == Signal::Go || lane.signal == Signal::Foul ? black : white;

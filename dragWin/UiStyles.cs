@@ -1,5 +1,25 @@
 namespace DragWin;
 
+internal sealed class TreeStartButton : Button
+{
+    public TreeStartButton() => UiStyles.ConfigurePrimaryButton(this, UiStyles.GreenAction);
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        if (Enabled || SystemInformation.HighContrast)
+        {
+            base.OnPaint(e);
+            return;
+        }
+
+        // WinForms ignores the assigned foreground for disabled button text.
+        e.Graphics.Clear(Color.FromArgb(226, 229, 232));
+        ControlPaint.DrawBorder(e.Graphics, ClientRectangle, Color.FromArgb(204, 208, 212), ButtonBorderStyle.Solid);
+        TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Color.FromArgb(91, 98, 104),
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
+    }
+}
+
 internal static class UiStyles
 {
     public static readonly Color BlueAction = Color.FromArgb(31, 78, 121);

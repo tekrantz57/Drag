@@ -122,6 +122,7 @@ class BeamSensor {
   bool becameBlocked() const { return !noiseFault_ && becameBlocked_; }
   bool becameUnblocked() const { return !noiseFault_ && becameUnblocked_; }
   bool captureFault() const { return enabled_ && noiseFault_; }
+  bool noiseLatched() const { return noiseFault_; }
   bool takeNoiseWarning() {
     if (!enabled_ || !noiseFault_ || noiseReported_) return false;
     noiseReported_ = true;

@@ -4,9 +4,17 @@
 #include <stdlib.h>
 #include "TreeState.h"
 #include "PanelRender.h"
+#include "TreeLink.h"
 
 using namespace TreePanel;
 State tree;
+TreeLink receiver;
+bool linkMode=false, linkTest=false;
+bool linkDue=false;
+char dueFrame[22];
+unsigned dueLength=0;
+uint32_t linkStart=0;
+uint16_t linkStep=0;
 MatrixPanel_I2S_DMA* panel = nullptr;
 Renderer* renderer = nullptr;
 char lineBuffer[100];
@@ -20,6 +28,7 @@ uint8_t brightness = 16;
 void help() {
   Serial.println(F("DragTreePanelTest: 115200 baud, newline; bench display only"));
   Serial.println(F("STATUS | RESET | LANE n CLEAR | LANE n PRESTAGE ON/OFF | LANE n STAGE ON/OFF"));
+  Serial.println(F("LINK TEST | LINK RX | LINK DUE | STOP or RESET to exit link mode blank"));
   Serial.println(F("LANE n AMBER 1/2/3 | LANE n GO/FOUL/WIN | LANE n RT/ET/IDLE text"));
   Serial.println(F("MODE NUMBERS/TEXT/TIMING/ANIMATIONS ON/OFF | BRIGHTNESS 0..255 | DEMO | TEST | STOP"));
   Serial.println(F("RT/ET/IDLE text: up to 4 supported characters; '-' clears. CLEAR or RESET releases a foul."));
@@ -36,6 +45,7 @@ void reportStatus() {
     snprintf(message, sizeof(message), "STATUS display=INIT_FAILED panels=%u refresh_hz=NA", PanelCount);
   }
   Serial.println(message);
+  if (linkMode) Serial.println(receiver.synced() ? F("LINK SYNCED") : F("LINK UNSYNCED"));
 }
 
 bool onOff(const char* value, bool& result) {
@@ -50,6 +60,15 @@ bool validText(const char* value) {
   return true;
 }
 void command(char* line) {
+  if (linkMode) {
+    if (!strcmp(line,"RESET") || !strcmp(line,"STOP")) {
+      if (linkDue) Serial1.end();
+      receiver.stop(); linkMode=linkTest=linkDue=false; tree.reset(); tree.laneNumbers=false;
+      Serial.println(F("OK link stopped"));
+    } else if (!strcmp(line,"STATUS")) reportStatus();
+    else if (!linkTest && !linkDue) receiver.receive(line,millis());
+    return;
+  }
   for (char* p=line; *p; ++p) *p=static_cast<char>(toupper(static_cast<unsigned char>(*p)));
   char* tokens[6] = {}; int count=0; char* save=nullptr;
   for (char* t=strtok_r(line," \t",&save); t; t=strtok_r(nullptr," \t",&save)) {
@@ -60,6 +79,18 @@ void command(char* line) {
   if (count==1 && !strcmp(tokens[0],"HELP")) { help(); return; }
   if (count==1 && !strcmp(tokens[0],"STATUS")) { reportStatus(); return; }
   if (!renderer) { Serial.println(F("ERROR display initialization failed; STATUS for details")); return; }
+  if (count==2 && !strcmp(tokens[0],"LINK") &&
+      (!strcmp(tokens[1],"TEST") || !strcmp(tokens[1],"RX") || !strcmp(tokens[1],"DUE"))) {
+    if (tree.foulLatched()) { Serial.println(F("ERROR reset foul first")); return; }
+    cancelSequence(); tree.reset(); receiver=TreeLink{};
+    linkMode=true; linkTest=!strcmp(tokens[1],"TEST"); linkStart=millis(); linkStep=0;
+    linkDue=!strcmp(tokens[1],"DUE");
+    if (linkDue) {
+      dueLength=0;
+      Serial1.begin(250000,SERIAL_8N1,46,-1);
+    }
+    Serial.println(F("OK link bench; STOP to exit")); return;
+  }
   if (count==1 && !strcmp(tokens[0],"STOP")) { cancelSequence(); tree.dirty=true; Serial.println(F("OK stopped; lane states retained")); return; }
   if (count==1 && !strcmp(tokens[0],"RESET")) { cancelSequence(); tree.reset(); Serial.println(F("OK reset")); return; }
   if (count==1 && (!strcmp(tokens[0],"DEMO") || !strcmp(tokens[0],"TEST"))) {
@@ -108,18 +139,50 @@ void command(char* line) {
 }
 
 void readSerial() {
-  while (Serial.available()) {
+  for (unsigned budget=128; budget && Serial.available(); --budget) {
     const char c=static_cast<char>(Serial.read());
-    if (c=='\r') continue;
+    if (c=='\r' && !linkMode) continue;
     if (c=='\n') {
-      if (lineOverflow) Serial.println(F("ERROR command too long"));
+      if (linkMode && lineLength && lineBuffer[lineLength-1]=='\r') --lineLength;
+      if (lineOverflow) { if (!linkMode) Serial.println(F("ERROR invalid command")); }
       else { lineBuffer[lineLength]='\0'; command(lineBuffer); }
       lineLength=0; lineOverflow=false;
     } else if (!lineOverflow) {
-      if (lineLength+1>=sizeof(lineBuffer)) lineOverflow=true;
+      if (!c || lineLength+1>=sizeof(lineBuffer)) lineOverflow=true;
       else lineBuffer[lineLength++]=c;
     }
   }
+}
+
+void readDue() {
+  for (unsigned budget=128; budget && Serial1.available(); --budget) {
+    const int c=Serial1.read();
+    if (c=='!') dueLength=0;
+    if (c=='\n') {
+      if (dueLength==21) {
+        dueFrame[21]='\0';
+        receiver.receive(dueFrame,millis());
+      }
+      dueLength=0;
+    } else if (dueLength<sizeof(dueFrame)) {
+      dueFrame[dueLength++]=static_cast<char>(c);
+    }
+  }
+}
+
+// Simulated transmitter only. Never advance a received race on a local clock.
+void advanceLinkTest(uint32_t now) {
+  const uint32_t age=now-linkStart;
+  if (!linkTest || age>=5000 || age/50<linkStep) return;
+  const uint8_t left[]  = {0,1,3,7,11,19,32,32,32,32};
+  const uint8_t right[] = {0,0,1,3,3,3,31,64,64,64};
+  const unsigned step=age/500;
+  char frame[22];
+  snprintf(frame,sizeof(frame),"!1%c0001%04X%02X0000%02X",linkStep ? 'D':'S',
+           unsigned(linkStep),unsigned(left[step]),unsigned(right[step]));
+  snprintf(frame+19,3,"%02X",unsigned(linkCrc(frame,19)));
+  receiver.receive(frame,now);
+  linkStep=age/50+1;
 }
 
 void advanceSequence(uint32_t now) {
@@ -151,9 +214,13 @@ void setup() {
 }
 void loop() {
   readSerial();
+  if (linkDue) readDue();
   const uint32_t now=millis();
-  advanceSequence(now);
-  if (!testRunning) {
+  if (linkMode) {
+    receiver.tick(now);
+    advanceLinkTest(now);
+  } else advanceSequence(now);
+  if (!linkMode && !testRunning) {
     for (const auto& lane : tree.lane) {
       if ((tree.animations && lane.signal == Signal::Foul && now - lane.foulAtMs >= 500 &&
            !lane.foulStampDisplayed) ||
@@ -166,10 +233,11 @@ void loop() {
   // Leave time for at least one scan frame after a buffer flip.
   const uint32_t frameWait = panel && panel->calculated_refresh_rate > 0
       ? 1000UL / static_cast<uint32_t>(panel->calculated_refresh_rate) + 1 : 50;
-  if (renderer && tree.dirty && now-lastFlipAt>=frameWait) {
-    renderer->draw(tree,testRunning ? testStep : -1,now);
-    panel->flipDMABuffer(); lastFlipAt=now; tree.dirty=false;
-    if (!testRunning && tree.animations)
+  State& visible = linkMode ? receiver.display : tree;
+  if (renderer && visible.dirty && now-lastFlipAt>=frameWait) {
+    renderer->draw(visible,testRunning ? testStep : -1,now);
+    panel->flipDMABuffer(); lastFlipAt=now; visible.dirty=false;
+    if (!linkMode && !testRunning && tree.animations)
       for (auto& lane : tree.lane)
         if (lane.signal == Signal::Foul && now-lane.foulAtMs >= 500) lane.foulStampDisplayed=true;
   }

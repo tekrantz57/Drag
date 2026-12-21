@@ -23,7 +23,7 @@ public sealed class TournamentRunnerForm : Form
     private readonly string stagingMode;
     private readonly bool manualTreeStart;
     private readonly StarterButtonSession starter = new();
-    private readonly Button startTreeButton = new() { Text = "Start Tree", AutoSize = true, Enabled = false, Visible = false, Padding = new Padding(12, 4, 12, 4) };
+    private readonly TreeStartButton startTreeButton = new() { Text = "Start Tree", AutoSize = true, Enabled = false, Visible = false, Padding = new Padding(12, 4, 12, 4) };
     private readonly HashSet<int> splitSensorLanes;
     private readonly bool voiceAnnouncementsEnabled;
     private readonly string speechVoiceName;
@@ -179,7 +179,6 @@ public sealed class TournamentRunnerForm : Form
         confirmLaneChoiceButton.Padding = new Padding(12, 4, 12, 4);
         UiStyles.ConfigurePrimaryButton(confirmLaneChoiceButton, UiStyles.BlueAction);
         UiStyles.ConfigurePrimaryButton(sendHeatButton, UiStyles.BlueAction);
-        UiStyles.ConfigurePrimaryButton(startTreeButton, UiStyles.GreenAction);
         UiStyles.ConfigurePrimaryButton(confirmButton, UiStyles.GreenAction);
 
         lanesGrid.BackgroundColor = SystemColors.Window;
@@ -883,6 +882,8 @@ public sealed class TournamentRunnerForm : Form
         confirmButton.Enabled = false;
         rerunButton.Enabled = true;
         SetPhase(RunnerPhase.Interrupted);
+        if (reason.Contains("capture disabled", StringComparison.Ordinal))
+            phaseBanner.Text = reason;
         AddTimeline($"Heat interrupted: {reason}");
     }
 
@@ -912,7 +913,7 @@ public sealed class TournamentRunnerForm : Form
         if (message.Type == "ERROR")
         {
             if (message.Parts.Count > 1 && message.Parts[1] is "SERIAL_QUEUE_DROPPED" or "SENSOR_CAPTURE_NOISE")
-                InterruptHeat(string.Join(':', message.Parts));
+                InterruptHeat(message.ErrorDescription());
             if (phase == RunnerPhase.Interrupted) return;
             phaseBanner.Text = "CONTROLLER ERROR  |  Review the timeline before continuing";
             phaseBanner.BackColor = Color.FromArgb(252, 222, 222);

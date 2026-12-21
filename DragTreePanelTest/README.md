@@ -1,8 +1,97 @@
 # DragTreePanelTest
 
-Standalone bench prototype for a Waveshare RGB-Matrix-P4-64x32 panel and the Waveshare ESP32-S3-RGB-Matrix controller. It is not DragMC firmware and must not be used to control a real race. The original single-panel sketch was demonstrated on actual hardware; the operator also viewed the winner flag and foul X. Record verification of the latest non-pro amber change separately. Two-panel chaining, race-controller integration, visible-light timing, and venue readability remain unverified.
+Bench prototype for a Waveshare RGB-Matrix-P4-64x32 panel and the Waveshare ESP32-S3-RGB-Matrix controller. It is not DragMC firmware and must not be used to control a real race. Standalone demo and one-way Due mirror modes have been exercised on one physical panel. The demo includes a winner flag and foul X.
 
 One panel is treated as a 32-by-64 portrait display with two independent 16-by-64 lanes. An experimental two-panel build provides four lanes across two portrait panels. Pre-stage and stage are small white circles, followed by three large amber positions. The non-pro sequence illuminates one amber at a time. GO fills a lane green and FOUL fills it red. A foul remains latched until that lane is cleared or the whole display is reset. Startup is blank, and brightness starts at 16 on a 0-255 scale.
+
+## Due one-way mirror (bench only)
+
+The standalone USB LINK TEST sequence was verified on one physical panel. The
+Due UART link is a separate test. No DragWin change or additional panel power
+connection is required. Use a single panel and controller lanes **1 and 4**.
+
+1. Leave the signal disconnected for uploading. Upload this sketch to the Waveshare.
+2. In `dragMC/dragMC.ino` temporarily set `DRAG_DUE_PANEL_BENCH` to 1. Upload
+   to **Arduino Due (Programming Port)**, then restore the source setting to 0.
+   Alternatively compile with `--build-property compiler.cpp.extra_flags=-DDRAG_DUE_PANEL_BENCH=1`.
+   The normal packaged firmware does not enable this link. The bench build uses
+   the same version number. Keep D18/D19 reserved for Serial1.
+3. Power down both boards. Connect Due GND to Waveshare GPIO header GND and
+   Due TX1 (D18) to IO46. Follow the pin labels, not cable colors. Leave IO45
+   and 3V3 insulated and unconnected. Do not use Mega TX directly. IO46 is a
+   [boot strap](https://documentation.espressif.com/esp32-s3_datasheet_en.pdf);
+   disconnect the signal before flashing the Waveshare. Power both normally.
+4. On the Waveshare USB console (115200, newline), send `RESET` then `LINK DUE`.
+   Connect DragWin to the Due programming port. Open Light Tree Test **after**
+   entering link mode. Check `STATUS` on the Waveshare for `LINK SYNCED`.
+   Toggle lane 1 (left) and 4 (right). Test mode shows seven separate circles
+   in conventional order, even for All On. Test red can be switched off.
+5. Check All Off and close the test. Expect blank and unsynced. Reopen the test,
+   light green, then disconnect only the signal. Expect blank after 150 ms
+   plus rendering/refresh. Restoring traffic alone must not relight green.
+   Close and reopen the test to resync. After a Due reboot also send `STOP`
+   then `LINK DUE` before restarting the test (session numbers restart).
+6. For simulated passes use only lanes 1 and/or 4. Arming starts a fresh
+   session. Heats including lanes 2 or 3 do not drive this bench mirror.
+   Verify staggered bracket starts, Pro, foul, reset and result clearing against
+   the conventional outputs. The panel cannot stop a race if the link fails.
+
+The Due sends 250000 baud 8N1 on Serial1, one 22-byte line (880 us wire
+time) per change and every 50 ms while active. It skips waiting for buffer
+space and retries with the latest state. This is not a measured visible delay.
+The USB protocol below also applies on the wire, LF only. Blank B sync and T
+snapshots are exclusive to lamp tests; S/D race sessions retain the foul latch.
+X ends either session. The first sync must arrive before any lights can appear.
+No return channel, availability interlock or display compensation yet.
+
+## Bench record 2026-12-20
+
+DragWin, Due 0.1.5 (bench option on), one Waveshare panel reporting 76 Hz.
+TX1 D18 to IO46 plus common ground as above. For simulated beams, connect
+each input to ground through its own 10 kOhm resistor. Jumper the input to
+Due **3.3 V only** for blocked, remove the jumper for clear. Lane 1 pre/stage:
+A0/A1 (breadboard rows 10/20); lane 4: D50/D51 (rows 5/15).
+
+- USB LINK TEST passed. Light Tree Test operated seven left lamps and the
+  right sequence. Removing TX with green lit blanked the panel. Reconnecting
+  did not restore stale green; closing and reopening the test resynced it.
+- Manual practice: both whites required before Start Tree enabled. Full Tree
+  showed one amber at a time, then green. Early stage release produced red.
+- Bracket, 2.000 s left / 1.000 s right: Due logged green at 891277 and
+  892277 ms, respectively. Both timed out without finish pulses.
+- Reversed dials: right red-lit at -0.254039 s reaction. Left continued to
+  green 2.500 s after bracket start. The controller awarded lane 4 the win
+  over lane 1's DNF. Confirm that rule with Randy; no scoring change made.
+- D51 was quarantined for noise during handling. Reset Counts restored it.
+  Repeat with 0.1.6 to verify the new arm rejection and operator warning.
+
+These are controller event timestamps and visual observations, not optical
+latency measurements. No finish sensors, real cars or tournament progression
+were tested in this exercise.
+
+## USB link bench test
+
+This is a receiver prototype only. No Mega/Due connection or DragWin change is needed.
+With the usual panel power and USB serial monitor at 115200 baud, newline or CRLF:
+
+1. Send `RESET`, then `LINK TEST`. The sketch feeds simulated controller frames to the receiver every 50 ms.
+2. Watch the left side stage first and count down one amber at a time. The right side stages later. At three seconds expect green on the left and all three Pro ambers on the right, then a right-side foul. This mixed pattern exercises both rendering paths, not a real race format.
+3. Traffic stops at five seconds. Both sides should go completely dark shortly afterward. `STATUS` should show `LINK UNSYNCED`. Send `STOP` to return to ordinary commands. In link mode use uppercase commands; `STOP` and `RESET` blank the screen, unlike ordinary demo STOP.
+
+`LINK RX` instead accepts scripted snapshots over USB. Link mode suppresses ordinary bench commands, animations and text. The receiver never starts a countdown itself. One panel displays controller lanes **1 and 4**, even for a bye (manual demo commands still use 1 and 2). Two panels display 1 through 4.
+
+Provisional panel protocol, separate from DragWin protocol 13: one ASCII line
+`!1OssssqqqqAABBCCDDcc`, uppercase hex fields. O is S (blank sync), D (full display), or X (blank and disarm).
+The nonzero 16-bit session s increases per sync, which uses sequence q zero. D/X require increasing 16-bit sequences in that session (wrap allowed, forward difference 1..32767). AA through DD are lane 1..4 masks, bits 0..6 pre, stage, amber 1/2/3, green, red. Unused lanes and S/X masks must be zero. Only one signal or all three ambers are allowed alongside staging; a foul stays red until X, fresh sync or timeout. cc is CRC-8 (polynomial 07, initial 00, unreflected, no final XOR) over the first 19 characters.
+
+Example pair to send back-to-back, then let the watchdog blank the panel:
+
+```text
+!1S000100000000000028
+!1D000100012000001CF6
+```
+
+Invalid or stale frames do not refresh the 150 ms software watchdog. Expiry requests blanking on the next render and requires a new session. It cannot protect against a frozen ESP32 or guarantee visible-light latency. Session history is RAM-only and starts over on bench entry or reboot. Before live use: verify UART pins and levels, implement controller handshake/reset recovery and readiness interlocks, measure timing and test link loss under race load. No reaction-time offset is applied.
 
 ## Hardware and power
 

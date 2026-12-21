@@ -7,6 +7,11 @@ public sealed record ProtocolMessage(IReadOnlyList<string> Parts)
 {
     public string Type => Parts.Count == 0 ? string.Empty : Parts[0];
 
+    internal string ErrorDescription() =>
+        Parts is ["ERROR", "SENSOR_CAPTURE_NOISE", "LANE", var lane, "SENSOR", var sensor, ..]
+            ? $"Lane {lane} {sensor.Replace('_', ' ')} capture disabled. Check wiring, then Sensor Test > Reset Counts."
+            : string.Join(':', Parts);
+
     public static ProtocolMessage Create(params string[] parts)
     {
         ArgumentNullException.ThrowIfNull(parts);

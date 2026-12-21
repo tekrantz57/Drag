@@ -193,7 +193,7 @@ public sealed class DragSerialClient : IDisposable
                 {
                     if (message.Parts.SequenceEqual(expected)) reply.TrySetResult();
                     else if (message.Type == "ERROR")
-                        reply.TrySetException(new InvalidOperationException(string.Join(':', message.Parts)));
+                        reply.TrySetException(new InvalidOperationException(message.ErrorDescription()));
                 }
                 void OnError(object? sender, string error) =>
                     reply.TrySetException(new InvalidOperationException(error));

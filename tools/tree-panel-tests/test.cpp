@@ -2,6 +2,7 @@
 #include <cstring>
 #include <iostream>
 #include "../../DragTreePanelTest/DragTreePanelTest.ino"
+#include "../../dragMC/PanelMirror.h"
 
 void send(const char* text) { char copy[100]; strcpy(copy,text); command(copy); }
 uint16_t pixelAt(int x, int y) {
@@ -120,6 +121,86 @@ int main() {
     for (int lane=0;lane<4;++lane)
       assert(tree.lane[lane].signal==Signal::Foul && pixelAt(lane*16+2,3)==red);
   }
+  TreeLink link;
+  const char* syncFrame="!1S000100000000000028";
+  const char* goFrame="!1D000100012000001CF6";
+  assert(!link.receive(goFrame,0));
+  assert(link.receive(syncFrame,0));
+  assert(!link.receive("!1D000100012000001CF7",1));
+  assert(!link.receive("!1D0001",1));
+  assert(link.receive(goFrame,2));
+  renderer->draw(link.display);
+  assert(pixelAt(8,24)==green);
+  for (int y : {24,39,54}) assert(pixelAt(16*(LaneCount-1)+8,y)==amber);
+  assert(!link.receive("!1D00010002040000601B",3));
+  assert(link.display.lane[0].signal==Signal::Go);
+  assert(link.receive("!1D000100024000002076",4));
+  assert(!link.receive("!1D000100032000002065",5));
+  assert(link.display.foulLatched());
+  assert(!link.receive(goFrame,153));
+  link.tick(154);
+  assert(!link.synced() && !link.display.foulLatched());
+  assert(!link.receive(syncFrame,155) && !link.receive(goFrame,156));
+  assert(link.receive("!1S000200000000000093",157));
+  assert(link.receive("!1X000200010000000088",158) && !link.synced());
+  TreeLink rollover;
+  assert(rollover.receive(syncFrame,UINT32_MAX-99));
+  assert(rollover.receive("!1D000100010008100094",UINT32_MAX-99)==(PanelCount==2));
+  if (PanelCount==2) assert(rollover.display.lane[2].signal==Signal::Amber3);
+  rollover.tick(49); assert(rollover.synced());
+  rollover.tick(50); assert(!rollover.synced());
+
+  testMillis=20000;
+  send("RESET"); send("LINK TEST");
+  for (unsigned i=0;i<100;++i) {
+    testMillis=20000+i*50;
+    loop();
+    if (i==60) assert(pixelAt(8,24)==green && pixelAt(16*(LaneCount-1)+8,39)==amber);
+  }
+  send("DEMO");
+  assert(!demoRunning && receiver.synced() && pixelAt(16*(LaneCount-1)+8,24)==red);
+  testMillis+=150; loop();
+  assert(!receiver.synced() && !pixelAt(8,24) && !pixelAt(16*(LaneCount-1)+8,24));
+  send("STOP"); assert(!linkMode);
+  Serial.input="LINK RX\r\n"+std::string(140,'!')+"\n"+syncFrame+"\r\n"+goFrame+"\n";
+  testMillis+=50; loop();
+  assert(linkMode && !receiver.synced());
+  testMillis+=50; loop();
+  assert(receiver.synced() && pixelAt(8,24)==green);
+  Serial.input="RESET\r\n";
+  testMillis+=50; loop();
+  assert(!linkMode && !pixelAt(8,24));
+  send("LINK DUE");
+  PanelMirror mirror;
+  uint8_t lamps[4]={127,0,0,64};
+  auto pump=[&]() {
+    testMillis+=25;
+    mirror.service(Serial1,testMillis,lamps);
+    loop();
+  };
+  mirror.start(PanelMirror::Lamps);
+  Serial1.space=21; pump(); assert(!receiver.synced());
+  Serial1.space=127; Serial1.input="!1broken"; pump(); pump();
+  const int right=16*(LaneCount-1)+8;
+  assert(receiver.synced() && pixelAt(right,59)==red);
+  for (int y=5; y<=59; y+=9) assert(pixelAt(8,y)!=0);
+  lamps[3]=32; pump();
+  assert(!pixelAt(right,59) && pixelAt(right,50)==green);
+  mirror.start(PanelMirror::Off); pump();
+  assert(!receiver.synced() && !pixelAt(right,50));
+  lamps[0]=4; lamps[3]=3;
+  mirror.start(PanelMirror::Race); pump(); pump();
+  assert(pixelAt(8,24)==amber && pixelAt(right,14)==white);
+  lamps[0]=32; lamps[3]=16; pump();
+  assert(pixelAt(8,24)==green && pixelAt(right,54)==amber);
+  for (int i=0;i<10;++i) pump();
+  assert(receiver.synced());
+  testMillis+=150; loop();
+  assert(!receiver.synced() && !pixelAt(8,24));
+  pump(); assert(!receiver.synced());
+  mirror.start(PanelMirror::Race); pump(); pump();
+  assert(receiver.synced() && pixelAt(8,24)==green);
+  send("STOP");
   delete renderer;
   delete panel;
   std::cout << "Tree panel state, commands, latch, and mapping tests passed.\n";

@@ -97,6 +97,27 @@ internal static class PracticeUiTests
                 ((Button)typeof(PassResultsForm).GetField("finishButton", flags)!.GetValue(activeResults)!).Enabled,
                 "Failed setup lost the prior finish or enabled disconnected arming.");
             activeResults.Close();
+            using (var multiClient = new DragSerialClient())
+            using (var multi = new PassResultsForm(multiClient, false, "", SpeechBackendMode.Automatic))
+            {
+                multi.Size = multi.MinimumSize;
+                multi.Show();
+                var boxes = (NumericUpDown[])typeof(PassResultsForm).GetField("nextDials", flags)!.GetValue(multi)!;
+                multi.UpdatePracticeControls(twoLaneDials, true, true, false);
+                Check(boxes[0].Visible && boxes[3].Visible && !boxes[1].Visible && !boxes[2].Visible &&
+                    boxes[3].Value == 4.321M, "Outer lanes must have separate practice dial-ins.");
+                var all = new Dictionary<int, int> { [1] = 1000, [2] = 2000, [3] = 3000, [4] = 4000 };
+                multi.UpdatePracticeControls(all, true, true, false);
+                Application.DoEvents();
+                var bar = (FlowLayoutPanel)typeof(PassResultsForm).GetField("practiceBar", flags)!.GetValue(multi)!;
+                Check(boxes.All(b => b.Visible && b.Enabled && bar.ClientRectangle.Contains(b.Parent!.Bounds)) &&
+                    boxes.Select(b => b.Parent!.Left).Distinct().Count() == 4, "Four dial-ins must fit side by side.");
+                multi.BeginPass([1, 4], []);
+                multi.ProcessMessages([ProtocolMessage.Create("ERROR", "SENSOR_CAPTURE_NOISE", "LANE", "4", "SENSOR", "STAGE")]);
+                var warning = (Label)typeof(PassResultsForm).GetField("sessionSummary", flags)!.GetValue(multi)!;
+                Check(!multi.PassActive && warning.Text.Contains("Lane 4 STAGE") && warning.Text.Contains("Reset Counts"),
+                    "Capture warning did not identify the sensor and recovery step.");
+            }
             main.Size = new Size(900, 430);
             Application.DoEvents();
             var arm = (Button)typeof(MainForm).GetField("startPracticeButton", flags)!.GetValue(main)!;

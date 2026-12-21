@@ -8,7 +8,7 @@ and result delivery are shared. `BoardProfile.h` supplies the pin map and identi
 `DueBeamSensor.h` supplies Due-only sensor interrupt capture. The Mega retains
 its polling implementation and original pin assignments.
 
-The current Due source identifies as `DRAG_MC_DUE`, version `0.1.5`, protocol `13`, MCU
+The current Due source identifies as `DRAG_MC_DUE`, version `0.1.6`, protocol `13`, MCU
 `SAM3X8E`. It is an experimental bench port, not a qualified race timer. A
 successful compile and simulated interrupt tests do not establish physical
 accuracy, minimum detectable pulse width, electrical compatibility, or four-lane
@@ -30,7 +30,8 @@ be validated. The older `dragMCDueLightTest` remains a separate light-only sketc
   detached. Floating enabled inputs can still produce an interrupt storm.
   The noise guard quarantines a pin after 32 interrupts without a main-loop snapshot.
   It reports `ERROR:SENSOR_CAPTURE_NOISE:LANE:<n>:SENSOR:<name>` once per
-  affected input; its capture remains disabled until Reset Counts or reboot.
+  affected input and again on an ARM attempt requiring that input (0.1.6+).
+  Capture remains disabled until Sensor Test > Reset Counts or reboot.
   Correct the wiring before resetting. A required input with a capture fault
   prevents staging/race capture for that lane; an unfinished pass times out.
   Grounding unused sensor inputs is also suitable for an isolated bench setup;
@@ -169,7 +170,7 @@ moving-car timing or simultaneous four-lane capture performance.
    meter. Ensure other inputs in the selected lane are held at a defined clear
    level; unselected lanes can remain disconnected with interrupts off.
 2. Upload the Due-target build only when ready, then connect DragWin and verify
-   `DRAG_MC_DUE`, version 0.1.5, protocol 13, MCU SAM3X8E in the serial log
+   `DRAG_MC_DUE`, version 0.1.6, protocol 13, MCU SAM3X8E in the serial log
    when testing the current source.
 3. Use Sensor Test, reset counts, and verify repeated blocks and clears on each
    connected input. Record pulse counts and widths. The meter cannot qualify

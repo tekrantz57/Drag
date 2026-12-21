@@ -2,6 +2,16 @@
 #include <limits.h>
 #include "FirmwareVersion.h"
 #include "BoardProfile.h"
+// Due only: set to 1 for the one-panel (lanes 1 and 4) UART bench test.
+#ifndef DRAG_DUE_PANEL_BENCH
+#define DRAG_DUE_PANEL_BENCH 0
+#endif
+#if DRAG_DUE_PANEL_BENCH
+#ifndef DRAG_DUE_CAPTURE
+#error "The panel bench link requires the 3.3 V Due"
+#endif
+#include "PanelMirror.h"
+#endif
 #ifdef DRAG_DUE_CAPTURE
 #include "DueBeamSensor.h"
 #endif
@@ -426,6 +436,9 @@ void sendLaneEvent(const uint8_t lane, const char* event) {
 }
 
 uint8_t laneLightStates[MAX_LANE_COUNT] = {};
+#if DRAG_DUE_PANEL_BENCH
+PanelMirror panelMirror;
+#endif
 
 void setLaneLight(const uint8_t lane, const LightIndex light, const bool on) {
   const uint8_t mask = static_cast<uint8_t>(1U << light);
@@ -598,6 +611,12 @@ void enterState(const TreeState newState, const unsigned long nowMs) {
 }
 
 #ifdef DRAG_DUE_CAPTURE
+void reportCaptureNoise(uint8_t lane, uint8_t sensor) {
+  char message[72];
+  snprintf_P(message, sizeof(message), PSTR("ERROR:SENSOR_CAPTURE_NOISE:LANE:%u:SENSOR:%s"), lane + 1, SENSOR_NAMES[sensor]);
+  sendProtocolMessage(message);
+}
+
 bool laneHasCaptureFault(const uint8_t lane) {
   for (uint8_t sensor = 0; sensor < SENSORS_PER_LANE; ++sensor) {
     if ((sensor == Split1Sensor || sensor == Split2Sensor) && !laneHasSplitSensors(lane)) continue;
@@ -1197,6 +1216,9 @@ void refreshSensorCaptureScope() {
 }
 
 void armSensorCapture() {
+#if DRAG_DUE_PANEL_BENCH
+  panelMirror.start((heatLaneMask & 0x06) ? PanelMirror::Off : PanelMirror::Race);
+#endif
 #ifdef DRAG_DUE_CAPTURE
   for (uint8_t lane = 0; lane < MAX_LANE_COUNT; ++lane)
     for (uint8_t sensor = 0; sensor < SENSORS_PER_LANE; ++sensor)
@@ -1351,6 +1373,9 @@ void processLightTestCommand(char* line) {
     }
     if (!lightTestEnabled) {
       lightTestEnabled = true;
+#if DRAG_DUE_PANEL_BENCH
+      panelMirror.start(PanelMirror::Lamps);
+#endif
       turnOffAllLights();
     }
     sendFlashProtocolMessage(PSTR("ACK:LIGHT_TEST:START"));
@@ -1729,6 +1754,19 @@ void processCommand(char* line) {
       sendFlashProtocolMessage(PSTR("ERROR:STATE:ARM"));
       return;
     }
+#ifdef DRAG_DUE_CAPTURE
+    // A previous monitor session may have reported and quarantined this pin.
+    // Check the latch even while normal idle capture is scoped off.
+    for (uint8_t lane = 0; lane < MAX_LANE_COUNT; ++lane) {
+      if (!laneParticipates(lane)) continue;
+      for (uint8_t sensor = 0; sensor < SENSORS_PER_LANE; ++sensor) {
+        if (sensorIsInstalled(lane, sensor) && sensors[lane][sensor].noiseLatched()) {
+          reportCaptureNoise(lane, sensor);
+          return;
+        }
+      }
+    }
+#endif
     armSensorCapture();
     raceSetupHeld = false;
     starterButtonMode = line[4] == 'M';
@@ -1945,9 +1983,7 @@ void scanSensors(const unsigned long nowMs) {
 #ifdef DRAG_DUE_CAPTURE
       if (serialQueueCount < SERIAL_QUEUE_CAPACITY - SERIAL_DIAGNOSTIC_RESERVED_SLOTS &&
           sensors[lane][sensor].takeNoiseWarning()) {
-        char message[88];
-        snprintf_P(message, sizeof(message), PSTR("ERROR:SENSOR_CAPTURE_NOISE:LANE:%u:SENSOR:%s"), lane + 1, SENSOR_NAMES[sensor]);
-        sendProtocolMessage(message);
+        reportCaptureNoise(lane, sensor);
       }
 #endif
     }
@@ -1960,6 +1996,9 @@ void scanSensors(const unsigned long nowMs) {
 
 void setup() {
   Serial.begin(115200);
+#if DRAG_DUE_PANEL_BENCH
+  Serial1.begin(250000);
+#endif
   for (uint8_t lane = 0; lane < MAX_LANE_COUNT; ++lane) {
     laneLightStates[lane] = 0;
     for (uint8_t light = 0; light < LIGHTS_PER_LANE; ++light) {
@@ -1984,6 +2023,12 @@ void loop() {
   updateSequentialStaging();
   updateStagingLights();
   updateTree(millis());
+#if DRAG_DUE_PANEL_BENCH
+  if (!lightTestEnabled && !raceArmed && treeState != TreeState::ShowingResults)
+    panelMirror.start(PanelMirror::Off);
+  const uint8_t outerLanes[4]={laneLightStates[0],0,0,laneLightStates[3]};
+  panelMirror.service(Serial1,millis(),outerLanes);
+#endif
   updateHeartbeat(nowMs);
   serviceRaceResults();
   serviceSensorDiagnostics();
