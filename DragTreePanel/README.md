@@ -1,42 +1,56 @@
-# DragTreePanelTest
+# DragTreePanel 0.1.0
 
-Bench prototype for a Waveshare RGB-Matrix-P4-64x32 panel and the Waveshare ESP32-S3-RGB-Matrix controller. It is not DragMC firmware and must not be used to control a real race. Standalone demo and one-way Due mirror modes have been exercised on one physical panel. The demo includes a winner flag and foul X.
+Display firmware for a Waveshare RGB-Matrix-P4-64x32 panel and the Waveshare ESP32-S3-RGB-Matrix controller. It is not DragMC firmware and must not be used to control a real race. Standalone demo and one-way Due mirror modes have been exercised on one physical panel. The demo includes a winner flag and foul X.
 
 One panel is treated as a 32-by-64 portrait display with two independent 16-by-64 lanes. An experimental two-panel build provides four lanes across two portrait panels. Pre-stage and stage are small white circles, followed by three large amber positions. The non-pro sequence illuminates one amber at a time. GO fills a lane green and FOUL fills it red. A foul remains latched until that lane is cleared or the whole display is reset. Startup is blank, and brightness starts at 16 on a 0-255 scale.
 
-## Due one-way mirror (bench only)
+## DragMC one-way mirror (bench only)
 
 The standalone USB LINK TEST sequence was verified on one physical panel. The
-Due UART link is a separate test. No DragWin change or additional panel power
-connection is required. Use a single panel and controller lanes **1 and 4**.
+DragMC UART link is a separate test. Use a single panel and controller lanes **1 and 4**.
 
 1. Leave the signal disconnected for uploading. Upload this sketch to the Waveshare.
-2. In `dragMC/dragMC.ino` temporarily set `DRAG_DUE_PANEL_BENCH` to 1. Upload
-   to **Arduino Due (Programming Port)**, then restore the source setting to 0.
-   Alternatively compile with `--build-property compiler.cpp.extra_flags=-DDRAG_DUE_PANEL_BENCH=1`.
-   The normal packaged firmware does not enable this link. The bench build uses
-   the same version number. Keep D18/D19 reserved for Serial1.
-3. Power down both boards. Connect Due GND to Waveshare GPIO header GND and
-   Due TX1 (D18) to IO46. Follow the pin labels, not cable colors. Leave IO45
-   and 3V3 insulated and unconnected. Do not use Mega TX directly. IO46 is a
+2. Use the current DragWin and install the **Mega 0.6.14** or **Due 0.1.7**
+   package via File > Update Controller Firmware (Due: Programming Port).
+   No sketch switch is required. Keep D18/D19 reserved for Serial1.
+   In Configure > Race and track settings > Race > Tree output, choose
+   **Conventional + HUB75**. This saved preference takes effect at the next
+   lamp test or hardware arm, including tournament heats. Conventional is
+   the default. Both options drive the seven-pin outputs. The panel option
+   requires a heat using only lane 1, lane 4 or both.
+3. Power down both boards. Connect controller GND to Waveshare GPIO header GND.
+   **Due:** connect TX1 (D18) directly to IO46.
+   **[Mega](https://store.arduino.cc/products/arduino-mega-2560-rev3): never connect D18 directly to IO46.**
+   Use a 5 V to 3.3 V logic level shifter rated for 250 kbaud between TX1 (D18)
+   and IO46. DragWin asks for confirmation once per Mega connection before use.
+   Follow pin labels, not cable colors. Leave IO45 and 3V3 disconnected. IO46 is a
    [boot strap](https://documentation.espressif.com/esp32-s3_datasheet_en.pdf);
    disconnect the signal before flashing the Waveshare. Power both normally.
-4. On the Waveshare USB console (115200, newline), send `RESET` then `LINK DUE`.
-   Connect DragWin to the Due programming port. Open Light Tree Test **after**
+4. On the Waveshare USB console (115200, newline), send `LINK MC` once
+   from standalone mode. The old `LINK DUE` command and saved setting still work.
+   The panel remembers this selection across power cycles.
+   It boots blank and unsynced, never restoring old lamps or race state.
+   `STATUS` shows `MODE LINK MC` when selected. If the panel restarted during
+   a session, end it and start a fresh test or pass after the panel has booted.
+   USB commands `STOP` and `RESET` exit link mode and restore standalone startup.
+   Closing the DragWin test, a race ending or a communication timeout does not
+   change the saved mode. A storage warning means the selection may not persist.
+   `DEMO`, `LINK RX` and `LINK TEST` are never saved.
+   Connect DragWin to the controller (Due: Programming Port). Open Light Tree Test **after**
    entering link mode. Check `STATUS` on the Waveshare for `LINK SYNCED`.
    Toggle lane 1 (left) and 4 (right). Test mode shows seven separate circles
    in conventional order, even for All On. Test red can be switched off.
 5. Check All Off and close the test. Expect blank and unsynced. Reopen the test,
    light green, then disconnect only the signal. Expect blank after 150 ms
    plus rendering/refresh. Restoring traffic alone must not relight green.
-   Close and reopen the test to resync. After a Due reboot also send `STOP`
-   then `LINK DUE` before restarting the test (session numbers restart).
+   Close and reopen the test to resync. After a DragMC reboot also send `STOP`
+   then `LINK MC` before restarting the test (session numbers restart).
 6. For simulated passes use only lanes 1 and/or 4. Arming starts a fresh
    session. Heats including lanes 2 or 3 do not drive this bench mirror.
    Verify staggered bracket starts, Pro, foul, reset and result clearing against
    the conventional outputs. The panel cannot stop a race if the link fails.
 
-The Due sends 250000 baud 8N1 on Serial1, one 22-byte line (880 us wire
+DragMC sends 250000 baud 8N1 on Serial1, one 22-byte line (880 us wire
 time) per change and every 50 ms while active. It skips waiting for buffer
 space and retries with the latest state. This is not a measured visible delay.
 The USB protocol below also applies on the wire, LF only. Blank B sync and T
@@ -63,7 +77,7 @@ A0/A1 (breadboard rows 10/20); lane 4: D50/D51 (rows 5/15).
   green 2.500 s after bracket start. The controller awarded lane 4 the win
   over lane 1's DNF. Confirm that rule with Randy; no scoring change made.
 - D51 was quarantined for noise during handling. Reset Counts restored it.
-  Repeat with 0.1.6 to verify the new arm rejection and operator warning.
+  Repeat with 0.1.7 to verify the new arm rejection and operator warning.
 
 These are controller event timestamps and visual observations, not optical
 latency measurements. No finish sensors, real cars or tournament progression
@@ -71,7 +85,7 @@ were tested in this exercise.
 
 ## USB link bench test
 
-This is a receiver prototype only. No Mega/Due connection or DragWin change is needed.
+This USB diagnostic runs on the panel alone. No Mega/Due connection or DragWin change is needed.
 With the usual panel power and USB serial monitor at 115200 baud, newline or CRLF:
 
 1. Send `RESET`, then `LINK TEST`. The sketch feeds simulated controller frames to the receiver every 50 ms.
@@ -110,12 +124,12 @@ With power off, connect controller HUB75 output to the first panel input, and it
 
 ## Build
 
-**Arduino IDE bench setup:** Select **Waveshare ESP32-S3-RGB-Matrix** and install **ESP32 HUB75 LED MATRIX PANEL DMA Display 3.1.1** (MrCodetastic), plus Adafruit GFX and its Adafruit BusIO dependency. Open `DragTreePanelTest.ino` directly without copying in the bundled Waveshare driver. Check **32 MB flash**, **OPI PSRAM**, **Hardware CDC and JTAG**, and **USB CDC On Boot: Enabled**. This board profile and installed HUB75 library have been compile-tested in the IDE; that does not verify upload, DMA initialization, or physical refresh.
+**Arduino IDE bench setup:** Select **Waveshare ESP32-S3-RGB-Matrix** and install **ESP32 HUB75 LED MATRIX PANEL DMA Display 3.1.1** (MrCodetastic), plus Adafruit GFX and its Adafruit BusIO dependency. Open `DragTreePanel.ino` directly without copying in the bundled Waveshare driver. Check **32 MB flash**, **OPI PSRAM**, **Hardware CDC and JTAG**, and **USB CDC On Boot: Enabled**. This board profile and installed HUB75 library have been compile-tested in the IDE; that does not verify upload, DMA initialization, or physical refresh.
 
 **Alternate build used for the original CLI checks:** Waveshare's examples bundle their own HUB75 driver next to the sketch. To reproduce that separate build:
 
 1. Install the ESP32 Arduino board package and Adafruit GFX Library with its Adafruit BusIO dependency. Waveshare recommends ESP32 Arduino 3.3.7; this prototype was compiled with 3.3.12, Adafruit GFX 1.13.0, and BusIO 1.17.4.
-2. Copy this directory to a separate build location, keeping the folder name `DragTreePanelTest`.
+2. Copy this directory to a separate build location, keeping the folder name `DragTreePanel`.
 3. From Waveshare's [01_SimpleTestShapes example](https://github.com/waveshareteam/ESP32-S3-RGB-Matrix/tree/6e92fbe4f982d078150fa901fcc48e3f19b59313/example/arduino_v3.3.7/01_SimpleTestShapes), copy its `ESP32-HUB75-*` source and header files and its `platforms` directory into that copied sketch folder. Use the example's layout, rather than recursively compiling the `platforms` files as a separate Arduino library: the driver includes its platform implementation itself. The vendor driver is not redistributed in this repository.
 4. Select ESP32S3 Dev Module with 32 MB flash, OPI PSRAM, USB CDC enabled at boot, and the appropriate USB mode/port. The verified CLI options were `esp32:esp32:esp32s3:USBMode=hwcdc,CDCOnBoot=cdc,FlashSize=32M,PSRAM=opi`. Board-specific settings and USB behavior still require a hardware check.
 5. Compile and upload the copied prototype using the correct board and port. Do not upload it to a Drag race controller.

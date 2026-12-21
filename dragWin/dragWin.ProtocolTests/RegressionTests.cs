@@ -230,8 +230,32 @@ internal static class RegressionTests
 
             using var settings = new RaceSettingsForm("BRACKET", 4, "FULL", "BOTH_BLOCKED", 0.5M,
                 [10M, 10M, 10M, 10M], 660M, 12M, [], false, "saved-voice", SpeechBackendMode.Piper,
-                false, false, false, manualTreeStart: true);
+                false, false, false, manualTreeStart: true, mirrorHub75: true);
             Check(settings.ManualTreeStart, "Race settings lost Starter Button mode.");
+            Check(settings.MirrorHub75, "Race settings lost the panel selection.");
+            var due = new ControllerIdentity("DRAG_MC_DUE", "0.1.7", 13, "SAM3X8E");
+            var mega = new ControllerIdentity("DRAG_MC", "0.6.14", 13, "MEGA2560");
+            Check(TreeOutput.Problem(true, mega, [1, 4]) is null &&
+                TreeOutput.Problem(true, mega with { FirmwareVersion = "0.6.13" }, [1]) != null,
+                "Mega panel firmware gate failed.");
+            Check(TreeOutput.Problem(true, due, [1, 4]) is null && TreeOutput.Problem(true, due, [4]) is null,
+                "Panel rejected supported lanes.");
+            Check(TreeOutput.Problem(true, due, [1, 2]) != null &&
+                TreeOutput.Problem(true, due with { FirmwareVersion = "0.1.6" }, [1]) != null &&
+                TreeOutput.Problem(true, due with { Product = "DRAG_MC" }, [1]) != null &&
+                TreeOutput.Problem(false, null, [1, 2, 3, 4]) is null, "Panel compatibility guard failed.");
+            Check(DragSerialClient.SetupFrame(TreeOutput.Arm(true, true), 13) is ["ARM", "MANUAL", "13", "HUB75"] &&
+                DragSerialClient.SetupFrame(TreeOutput.Arm(false, false), 12) is ["ARM", "AUTO"],
+                "Tree output ARM frames were not compatible.");
+            using (var panelClient = new DragSerialClient())
+            using (var test = new LightTreeTestForm(panelClient, true))
+            {
+                var selector = (ComboBox)Field(test, "laneSelector");
+                Check(selector.Items.Count == 2, "Panel test offered unsupported lanes.");
+                selector.SelectedIndex = 1;
+                Check((int)typeof(LightTreeTestForm).GetProperty("SelectedLane", BindingFlags.NonPublic | BindingFlags.Instance)!
+                    .GetValue(test)! == 4, "Right panel lane must send lane 4.");
+            }
             var calls = 0;
             var completion = new TaskCompletionSource<IReadOnlyList<string>>();
             settings.VoiceDiscovery = _ => { ++calls; return completion.Task; };

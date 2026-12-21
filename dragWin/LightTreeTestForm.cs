@@ -50,16 +50,20 @@ public sealed class LightTreeTestForm : Form
     private bool closing;
     private int sequenceStep = -1;
 
-    public LightTreeTestForm(DragSerialClient client)
+    private readonly bool mirrorHub75;
+
+    public LightTreeTestForm(DragSerialClient client, bool mirrorHub75 = false)
     {
         this.client = client;
-        Text = "Light Tree Test";
+        this.mirrorHub75 = mirrorHub75;
+        Text = mirrorHub75 ? "Light Tree Test | Conventional + HUB75" : "Light Tree Test";
         StartPosition = FormStartPosition.CenterParent;
         MinimumSize = new Size(560, 650);
         Size = new Size(620, 720);
 
         for (var lane = 1; lane <= 4; lane++)
         {
+            if (mirrorHub75 && lane is 2 or 3) continue;
             laneSelector.Items.Add($"Lane {lane}");
         }
         laneSelector.SelectedIndex = 0;
@@ -188,7 +192,7 @@ public sealed class LightTreeTestForm : Form
         return footer;
     }
 
-    private int SelectedLane => laneSelector.SelectedIndex + 1;
+    private int SelectedLane => mirrorHub75 && laneSelector.SelectedIndex == 1 ? 4 : laneSelector.SelectedIndex + 1;
 
     private void SendStart()
     {
@@ -200,7 +204,8 @@ public sealed class LightTreeTestForm : Form
 
         try
         {
-            client.Send("LIGHT_TEST", "START");
+            if (mirrorHub75) client.Send("LIGHT_TEST", "START", "HUB75");
+            else client.Send("LIGHT_TEST", "START");
         }
         catch (Exception exception)
         {
@@ -324,14 +329,14 @@ public sealed class LightTreeTestForm : Form
     private void HandleMessage(ProtocolMessage message)
     {
         if (closing || IsDisposed) return;
-        if (message.Type == "ACK" && message.Parts.Count >= 3 &&
-            message.Parts[1] == "LIGHT_TEST" && message.Parts[2] == "START")
+        if (mirrorHub75 ? message.Parts is ["ACK", "LIGHT_TEST", "START", "HUB75"]
+            : message.Parts is ["ACK", "LIGHT_TEST", "START"])
         {
             if (!testActive)
             {
                 testActive = true;
                 SetControlsEnabled(true);
-                statusLabel.Text = "Light test ready.";
+                statusLabel.Text = mirrorHub75 ? "Controller transmitting. Panel reception unverified." : "Light test ready.";
             }
             return;
         }

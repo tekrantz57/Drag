@@ -115,7 +115,7 @@ int main() {
   assert(testInterruptMask == 1);
   testInterruptMask = 0;
   command("IDENTIFY");
-  assert(Serial.output.find("HELLO:DRAG_MC_DUE:0.1.6:PROTO:13:MCU:SAM3X8E") != std::string::npos);
+  assert(Serial.output.find("HELLO:DRAG_MC_DUE:0.1.7:PROTO:13:MCU:SAM3X8E") != std::string::npos);
   // Simulate all 24 disconnected inputs toggling without any main-loop time.
   stage(false);
   for (uint8_t lane = 0; lane < 4; ++lane) {
@@ -194,6 +194,38 @@ int main() {
   scanSensors(testTimeMs);
   assert(!sensors[0][FinishSensor].becameBlocked());
   assert(sensors[0][FinishSensor].blockedEdgeCount() == 1);
+  assert(!panelPortStarted);
+  Serial1.writeQuota = 127;
+  command("RESET");
+  command("LIGHT_TEST:START:HUB75");
+  assert(Serial.output.find("ACK:LIGHT_TEST:START:HUB75") != std::string::npos);
+  loop();
+  assert(Serial1.output.find("!1B") == 0);
+  command("LIGHT_TEST:SET:4:GREEN:1");
+  loop();
+  assert(Serial1.output.substr(22,3) == "!1T" && Serial1.output.substr(33,8) == "00000020");
+  command("LIGHT_TEST:STOP");
+  loop();
+  assert(Serial1.output.substr(44,3) == "!1X");
+  Serial1.output.clear();
+  command("SET:LANES:4");
+  command("SET:HEAT_LANES:1,2");
+  command("ARM:AUTO:13:HUB75");
+  assert(!raceArmed && Serial.output.find("ERROR:SETUP:HUB75_LANES") != std::string::npos);
+  command("SET:HEAT_LANES:1,4");
+  command("ARM:MANUAL:13:HUB75");
+  assert(raceArmed && Serial.output.find("ACK:ARM:MANUAL:13:HUB75") != std::string::npos);
+  loop(); loop();
+  assert(Serial1.output.find("!1S") == 0 && Serial1.output.substr(22,3) == "!1D");
+  command("RESET");
+  loop();
+  assert(Serial1.output.substr(44,3) == "!1X");
+  Serial1.output.clear();
+  command("ARM:AUTO:13");
+  loop(); loop();
+  assert(raceArmed && Serial1.output.empty());
+  // The shared startup test counts writes from a fresh boot.
+  for (auto& count : testOutputWrites) count = 0;
   std::cout << "Due ISR pulse, staging, clock-wrap, identity and pin-map tests passed.\n";
   return sharedTestsMain();
 }

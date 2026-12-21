@@ -13,7 +13,7 @@ See `TRY_DEMO.md`; four-lane physical validation is still pending.
 
 ## Current Source
 
-- DragMC Mega 0.6.13 and experimental Due 0.1.6 use printable
+- DragMC Mega 0.6.14 and experimental Due 0.1.7 use printable
   [protocol 13](SERIAL_PROTOCOL.md#protocol-13-wire-format). Update DragWin
   first; it supports protocols 12 and 13 for practice and tournament arming.
   Setup is acknowledged and held until ARM; incomplete or interrupted results
@@ -34,10 +34,13 @@ See `TRY_DEMO.md`; four-lane physical validation is still pending.
   DragWin identifies the lane and sensor and directs the operator to Reset Counts.
   Both starter buttons now have a muted disabled state. Practice shows the
   selected lanes' session dial-ins together without modifying saved defaults.
-- [One-panel Due bench results](../DragTreePanelTest/README.md#bench-record-2026-12-20):
+- [One-panel Due bench results](../DragTreePanel/README.md#bench-record-2026-12-20):
   independent bracket starts, foul isolation and disconnect recovery worked
-  with the opt-in 0.1.5 bench build. Normal packages retain the conventional
-  tree only. Dual panels, optical latency and live racing remain unverified.
+  with the opt-in 0.1.5 bench build. DragWin's Conventional + HUB75 option
+  worked in Light Tree Test on Due 0.1.7. Mega 0.6.14 adds the same option
+  for lanes 1 and 4 with a required 5 V to 3.3 V level shift. Mega operation,
+  DragTreePanel 0.1.0 mode persistence, dual panels, optical latency and live
+  racing still need physical verification. Conventional remains the default.
 
 ## Completed
 
@@ -159,7 +162,8 @@ The next venue milestone is a two-lane bracket heat independent of Trackmate.
   YATSS helper protocol and Piper model caching have been verified on ARM64
   Wine 11.
 
-Mega 0.6.13 uses 3,768 bytes of static SRAM (46% of 8,192), leaving 4,424
+Mega 0.6.14 uses 3,958 bytes of static SRAM (48%), leaving 4,234 for runtime.
+The Serial1 mirror adds 190 bytes versus 0.6.13. For comparison, 0.6.13 used 3,768 bytes of static SRAM (46% of 8,192), leaving 4,424
 bytes for runtime use. Rebuilding 0.6.12 with the same tools used 6,857 bytes,
 leaving 1,335. Of the 3,089 bytes recovered, 1,536 come from shrinking the
 24-slot queue from 136 to 72 bytes per slot. The other 1,553 are net savings

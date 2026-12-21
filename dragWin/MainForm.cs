@@ -19,6 +19,7 @@ public sealed class MainForm : Form
     private Form? controllerActivityForm;
     private bool connectionRequested;
     private bool controllerReady;
+    private int? identifyingGeneration;
     private bool mainActionRunning;
     private DateTimeOffset lastMainButtonActionAt;
     private DateTimeOffset? autoConnectDeadline;
@@ -643,6 +644,12 @@ public sealed class MainForm : Form
 
     private bool ControllerIsSafeForFirmwareUpdate(out string reason)
     {
+        if (client.IsConnected && client.CurrentControllerIdentity is null &&
+            (identifyingGeneration == client.ConnectionGeneration || client.LastHeartbeatReceivedAt.HasValue))
+        {
+            reason = "Waiting for controller identification. If it does not respond, reconnect the controller before updating firmware.";
+            return false;
+        }
         if (client.IsConnected && client.CurrentControllerIdentity is not null &&
             (client.LastHeartbeatReceivedAt is not { } at || DateTimeOffset.Now - at > TimeSpan.FromSeconds(3) ||
              !firmwareUpdateGuard.CanUpdate))
@@ -1263,7 +1270,8 @@ public sealed class MainForm : Form
             new TournamentReportExportOptions(
                 persistedSettings.ExportTournamentJson,
                 persistedSettings.ExportTournamentCsv),
-            demoMode: demoMode, manualTreeStart: persistedSettings.ManualTreeStart).ShowDialog(this);
+            demoMode: demoMode, manualTreeStart: persistedSettings.ManualTreeStart,
+            mirrorHub75: persistedSettings.MirrorHub75).ShowDialog(this);
         RefreshTournaments();
     }
 
@@ -1307,9 +1315,9 @@ public sealed class MainForm : Form
             }
 
             client.Connect(portName);
-            client.Send("IDENTIFY");
             savedSettingsAppliedToController = false;
             SetConnectedState(true);
+            _ = IdentifyConnectedControllerAsync();
             AppendLog($"Connected to {portName} at 115200 baud.");
             AppendLog($"Serial log: {client.LogPath}");
         }
@@ -1318,6 +1326,36 @@ public sealed class MainForm : Form
         {
             MessageBox.Show(this, exception.Message, "Serial connection failed");
             SetConnectedState(false);
+        }
+    }
+
+    private async Task IdentifyConnectedControllerAsync()
+    {
+        // The Due programming port can reject the first frame immediately after open.
+        var generation = client.ConnectionGeneration;
+        identifyingGeneration = generation;
+        try
+        {
+            for (var attempt = 0; attempt < 5; attempt++)
+            {
+                if (IsDisposed || Disposing || firmwareUpdateActive || generation != client.ConnectionGeneration ||
+                    !client.IsConnected || client.CurrentControllerIdentity is not null) return;
+                try
+                {
+                    client.Send("IDENTIFY");
+                }
+                catch (Exception exception) when (exception is IOException or InvalidOperationException or TimeoutException)
+                {
+                    AppendLog($"Identity request failed: {exception.Message}");
+                }
+                await Task.Delay(350);
+            }
+            if (!IsDisposed && generation == client.ConnectionGeneration && client.CurrentControllerIdentity is null)
+                AppendLog("No controller identity received after five requests. Check the programming port and reconnect.");
+        }
+        finally
+        {
+            if (identifyingGeneration == generation) identifyingGeneration = null;
         }
     }
 
@@ -1410,6 +1448,7 @@ public sealed class MainForm : Form
             return;
         }
 
+        if (!TreeOutput.Confirm(this, persistedSettings.MirrorHub75, client, selectedLanes)) return;
         var passDials = PracticeDials(selectedLanes);
         if (!TryBuildRaceSettingsCommands(out var commands, forArming: true, practiceDials: passDials))
         {
@@ -1417,7 +1456,7 @@ public sealed class MainForm : Form
         }
         commands.Add(["SET", "HEAT_LANES", string.Join(',', selectedLanes)]);
         var manualStart = persistedSettings.ManualTreeStart;
-        commands.Add(["ARM", manualStart ? "MANUAL" : "AUTO"]);
+        commands.Add(TreeOutput.Arm(manualStart, persistedSettings.MirrorHub75));
         var pass = BeginPracticePassResults(selectedLanes, dialMilliseconds: passDials);
         practiceStarter.Arm(manualStart);
         try { await client.ConfigureAndArmAsync(commands, pass.AcceptArmEvents); }
@@ -1634,7 +1673,8 @@ public sealed class MainForm : Form
             persistedSettings.ExportTournamentJson,
             persistedSettings.ExportTournamentCsv,
             client.IsConnected,
-            persistedSettings.ManualTreeStart);
+            persistedSettings.ManualTreeStart,
+            persistedSettings.MirrorHub75);
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
             return;
@@ -1649,6 +1689,7 @@ public sealed class MainForm : Form
         speedTrapLengthInput.Value = dialog.SpeedTrapLengthInches;
         persistedSettings.ExportTournamentJson = dialog.ExportTournamentJson;
         persistedSettings.ManualTreeStart = dialog.ManualTreeStart;
+        persistedSettings.MirrorHub75 = dialog.MirrorHub75;
         practiceStarter.Cancel();
         persistedSettings.ExportTournamentCsv = dialog.ExportTournamentCsv;
         persistedSettings.IntervalTimerLanes = dialog.IntervalTimerLanes.ToArray();
@@ -1837,7 +1878,7 @@ public sealed class MainForm : Form
         {
             MessageBox.Show(
                 this,
-                "Connect to the Mega before opening the light tree test.",
+                "Connect to the controller before opening the light tree test.",
                 "Light Tree Test",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
@@ -1855,7 +1896,8 @@ public sealed class MainForm : Form
             return;
         }
 
-        using var form = new LightTreeTestForm(client);
+        if (!TreeOutput.Confirm(this, persistedSettings.MirrorHub75, client, [])) return;
+        using var form = new LightTreeTestForm(client, persistedSettings.MirrorHub75);
         form.ShowDialog(this);
     }
 
@@ -2032,7 +2074,7 @@ public sealed class MainForm : Form
 
     private void MarkControllerReady()
     {
-        if (!client.IsConnected)
+        if (!client.IsConnected || client.CurrentControllerIdentity is null)
         {
             return;
         }
@@ -2049,7 +2091,7 @@ public sealed class MainForm : Form
 
     private void ApplySavedSettingsAfterConnect(ProtocolMessage heartbeat)
     {
-        if (firmwareUpdateActive || savedSettingsAppliedToController)
+        if (firmwareUpdateActive || savedSettingsAppliedToController || client.CurrentControllerIdentity is null)
         {
             return;
         }
@@ -2135,6 +2177,7 @@ public sealed class MainForm : Form
             TreeMode = treeModeSelector.SelectedItem as string ?? "FULL",
             StagingMode = stagingModeSelector.SelectedItem as string ?? "BOTH_BLOCKED",
             ManualTreeStart = persistedSettings.ManualTreeStart,
+            MirrorHub75 = persistedSettings.MirrorHub75,
             StagedDelaySeconds = stagedDelayInput.Value,
             TrackLengthInches = trackLengthInput.Value,
             SpeedTrapLengthInches = speedTrapLengthInput.Value,
@@ -2236,6 +2279,14 @@ public sealed class MainForm : Form
             connectionLabel.Text = $"Connected — controller stale {age.TotalSeconds:0}s";
             connectionLabel.BackColor = Color.FromArgb(252, 222, 222);
             connectionLabel.ForeColor = Color.FromArgb(139, 32, 32);
+        }
+        else if (client.CurrentControllerIdentity is null)
+        {
+            connectionLabel.Text = identifyingGeneration == client.ConnectionGeneration
+                ? "Identifying controller..."
+                : "Heartbeat only: controller unidentified";
+            connectionLabel.BackColor = Color.FromArgb(255, 236, 179);
+            connectionLabel.ForeColor = Color.FromArgb(97, 66, 0);
         }
         else
         {

@@ -2,16 +2,7 @@
 #include <limits.h>
 #include "FirmwareVersion.h"
 #include "BoardProfile.h"
-// Due only: set to 1 for the one-panel (lanes 1 and 4) UART bench test.
-#ifndef DRAG_DUE_PANEL_BENCH
-#define DRAG_DUE_PANEL_BENCH 0
-#endif
-#if DRAG_DUE_PANEL_BENCH
-#ifndef DRAG_DUE_CAPTURE
-#error "The panel bench link requires the 3.3 V Due"
-#endif
 #include "PanelMirror.h"
-#endif
 #ifdef DRAG_DUE_CAPTURE
 #include "DueBeamSensor.h"
 #endif
@@ -436,9 +427,16 @@ void sendLaneEvent(const uint8_t lane, const char* event) {
 }
 
 uint8_t laneLightStates[MAX_LANE_COUNT] = {};
-#if DRAG_DUE_PANEL_BENCH
 PanelMirror panelMirror;
-#endif
+bool panelPortStarted = false;
+
+void selectPanelOutput(PanelMirror::Mode mode) {
+  if (mode != PanelMirror::Off && !panelPortStarted) {
+    Serial1.begin(250000);
+    panelPortStarted = true;
+  }
+  panelMirror.start(mode);
+}
 
 void setLaneLight(const uint8_t lane, const LightIndex light, const bool on) {
   const uint8_t mask = static_cast<uint8_t>(1U << light);
@@ -1216,9 +1214,6 @@ void refreshSensorCaptureScope() {
 }
 
 void armSensorCapture() {
-#if DRAG_DUE_PANEL_BENCH
-  panelMirror.start((heatLaneMask & 0x06) ? PanelMirror::Off : PanelMirror::Race);
-#endif
 #ifdef DRAG_DUE_CAPTURE
   for (uint8_t lane = 0; lane < MAX_LANE_COUNT; ++lane)
     for (uint8_t sensor = 0; sensor < SENSORS_PER_LANE; ++sensor)
@@ -1366,17 +1361,20 @@ void stopLightTest(const bool acknowledge) {
 }
 
 void processLightTestCommand(char* line) {
-  if (strcmp_P(line, PSTR("LIGHT_TEST:START")) == 0) {
+  const bool panelTest = strcmp_P(line, PSTR("LIGHT_TEST:START:HUB75")) == 0;
+  if (panelTest || strcmp_P(line, PSTR("LIGHT_TEST:START")) == 0) {
     if (!lightTestEnabled && treeState != TreeState::WaitingForAllLanes) {
       sendFlashProtocolMessage(PSTR("ERROR:STATE:RACE_ACTIVE"));
       return;
     }
     if (!lightTestEnabled) {
       lightTestEnabled = true;
-#if DRAG_DUE_PANEL_BENCH
-      panelMirror.start(PanelMirror::Lamps);
-#endif
       turnOffAllLights();
+    }
+    selectPanelOutput(panelTest ? PanelMirror::Lamps : PanelMirror::Off);
+    if (panelTest) {
+      sendFlashProtocolMessage(PSTR("ACK:LIGHT_TEST:START:HUB75"));
+      return;
     }
     sendFlashProtocolMessage(PSTR("ACK:LIGHT_TEST:START"));
     return;
@@ -1731,6 +1729,8 @@ void processCommand(char* line) {
   }
 
   // Do not let an older DragWin arm a heat whose compact results it cannot read.
+  const bool panelRace = strcmp_P(line, PSTR("ARM:MANUAL:13:HUB75")) == 0 ||
+                         strcmp_P(line, PSTR("ARM:AUTO:13:HUB75")) == 0;
   if (strcmp_P(line, PSTR("SETUP:BEGIN")) == 0 ||
       strcmp_P(line, PSTR("ARM:MANUAL")) == 0 || strcmp_P(line, PSTR("ARM:AUTO")) == 0) {
     sendFlashProtocolMessage(PSTR("ERROR:SETUP:REQUIRES_PROTOCOL_13"));
@@ -1749,9 +1749,13 @@ void processCommand(char* line) {
     }
     // Cancelling setup never arms the tree.
     sendFlashProtocolMessage(PSTR("ACK:SETUP:CANCEL"));
-  } else if (strcmp_P(line, PSTR("ARM:MANUAL:13")) == 0 || strcmp_P(line, PSTR("ARM:AUTO:13")) == 0) {
+  } else if (panelRace || strcmp_P(line, PSTR("ARM:MANUAL:13")) == 0 || strcmp_P(line, PSTR("ARM:AUTO:13")) == 0) {
     if (!settingsCanChange()) {
       sendFlashProtocolMessage(PSTR("ERROR:STATE:ARM"));
+      return;
+    }
+    if (panelRace && (heatLaneMask & 0x06)) {
+      sendFlashProtocolMessage(PSTR("ERROR:SETUP:HUB75_LANES"));
       return;
     }
 #ifdef DRAG_DUE_CAPTURE
@@ -1767,12 +1771,17 @@ void processCommand(char* line) {
       }
     }
 #endif
+    selectPanelOutput(panelRace ? PanelMirror::Race : PanelMirror::Off);
     armSensorCapture();
     raceSetupHeld = false;
     starterButtonMode = line[4] == 'M';
     stopLightTest(false);
     enterState(TreeState::WaitingForAllLanes, millis());
     refreshSensorCaptureScope();
+    if (panelRace) {
+      sendFlashProtocolMessage(starterButtonMode ? PSTR("ACK:ARM:MANUAL:13:HUB75") : PSTR("ACK:ARM:AUTO:13:HUB75"));
+      return;
+    }
     sendFlashProtocolMessage(starterButtonMode ? PSTR("ACK:ARM:MANUAL:13") : PSTR("ACK:ARM:AUTO:13"));
   } else if (strncmp_P(line, PSTR("START_TREE:"), 11) == 0) {
     const unsigned long token = unsignedField(line + 11);
@@ -1996,9 +2005,6 @@ void scanSensors(const unsigned long nowMs) {
 
 void setup() {
   Serial.begin(115200);
-#if DRAG_DUE_PANEL_BENCH
-  Serial1.begin(250000);
-#endif
   for (uint8_t lane = 0; lane < MAX_LANE_COUNT; ++lane) {
     laneLightStates[lane] = 0;
     for (uint8_t light = 0; light < LIGHTS_PER_LANE; ++light) {
@@ -2023,12 +2029,12 @@ void loop() {
   updateSequentialStaging();
   updateStagingLights();
   updateTree(millis());
-#if DRAG_DUE_PANEL_BENCH
-  if (!lightTestEnabled && !raceArmed && treeState != TreeState::ShowingResults)
-    panelMirror.start(PanelMirror::Off);
-  const uint8_t outerLanes[4]={laneLightStates[0],0,0,laneLightStates[3]};
-  panelMirror.service(Serial1,millis(),outerLanes);
-#endif
+  if (panelPortStarted) {
+    if (!lightTestEnabled && !raceArmed && treeState != TreeState::ShowingResults)
+      panelMirror.start(PanelMirror::Off);
+    const uint8_t outerLanes[4] = {laneLightStates[0], 0, 0, laneLightStates[3]};
+    panelMirror.service(Serial1, millis(), outerLanes);
+  }
   updateHeartbeat(nowMs);
   serviceRaceResults();
   serviceSensorDiagnostics();

@@ -17,6 +17,7 @@ public sealed class DragSerialClient : IDisposable
     private readonly SemaphoreSlim raceSetupLock = new(1, 1);
 
     public int ConnectionGeneration => Volatile.Read(ref connectionGeneration);
+    internal int? LevelShiftConfirmedGeneration { get; set; }
     internal static bool SupportsRaceSetup(ControllerIdentity? identity) =>
         StarterButtonSession.Supported(identity) && identity!.ProtocolVersion is 12 or 13;
     internal const string RaceSetupRequirement =

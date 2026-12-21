@@ -5,7 +5,7 @@ ASCII `0x20` through `0x7E` are not permitted inside a message.
 
 The serial link runs at 115200 baud.
 
-Current source firmware is Mega DragMC 0.6.13 / Due 0.1.6, protocol 13. Protocol 9 added optional
+Current source firmware is Mega DragMC 0.6.14 / Due 0.1.7, protocol 13. Protocol 9 added optional
 starter-button authorization. Protocol 10 captures speed-trap and finish on the
 first sampled raw blocked edge and adds requested scan-timing diagnostics. Pins,
 staging debounce, and Tree timing are unchanged.
@@ -141,6 +141,14 @@ begins again without assigning a red light.
 `SET:START_MODE:MANUAL` selects starter authorization; `AUTO` is the power-up
 default. Mode changes are rejected during an active race or result delivery.
 `ARM:MANUAL:13` and `ARM:AUTO:13` choose the mode and arm exactly one pass.
+
+Mega 0.6.14 and Due 0.1.7 support optional `ARM:MANUAL:13:HUB75`, `ARM:AUTO:13:HUB75` and
+`LIGHT_TEST:START:HUB75`. ACK echoes the entire request. The suffix requests
+a one-way mirror of conventional lights for this pass or test only. An ARM
+including lane 2 or 3 with this suffix returns `ERROR:SETUP:HUB75_LANES`.
+Unmodified commands select conventional only. DragWin checks controller identity,
+version and lanes before sending these extensions. Acknowledgement is from
+DragMC, not the panel. See [panel link](../DragTreePanel/README.md).
 Only waiting for lanes, showing results after delivery, or waiting for clear
 accept setup or ARM. Otherwise expect `ERROR:STATE:SETUP` or `ERROR:STATE:ARM`.
 On Mega 0.6.12 and Due 0.1.4, boot, RESET and completion leave racing disarmed.
@@ -211,7 +219,7 @@ accepted only outside staging and an active race.
 
 - `HELLO:DRAG_MC:<firmware-version>:PROTO:<protocol-version>:MCU:MEGA2560:LANES:<2|4>:HEAT_LANES:<list>`
 - Experimental Due race target uses the same commands and results with
-  `HELLO:DRAG_MC_DUE:0.1.6:PROTO:13:MCU:SAM3X8E:LANES:<2|4>:HEAT_LANES:<list>`
+  `HELLO:DRAG_MC_DUE:0.1.7:PROTO:13:MCU:SAM3X8E:LANES:<2|4>:HEAT_LANES:<list>`
   for the current source; older Due 0.1.2 uses protocol 11.
   It is not a Mega firmware-update target; see `DUE_PORT.md`. Due intervals,
   trap and finish use ISR raw-edge timestamps, while stage/pre-stage retain

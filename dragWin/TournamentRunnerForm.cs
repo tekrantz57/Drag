@@ -22,6 +22,7 @@ public sealed class TournamentRunnerForm : Form
     private readonly int stagedDelayMilliseconds;
     private readonly string stagingMode;
     private readonly bool manualTreeStart;
+    private readonly bool mirrorHub75;
     private readonly StarterButtonSession starter = new();
     private readonly TreeStartButton startTreeButton = new() { Text = "Start Tree", AutoSize = true, Enabled = false, Visible = false, Padding = new Padding(12, 4, 12, 4) };
     private readonly HashSet<int> splitSensorLanes;
@@ -149,10 +150,12 @@ public sealed class TournamentRunnerForm : Form
         SpeechBackendMode speechBackend,
         TournamentReportExportOptions reportExportOptions,
         bool demoMode = false,
-        bool manualTreeStart = false)
+        bool manualTreeStart = false,
+        bool mirrorHub75 = false)
     {
         this.demoMode = demoMode;
         this.manualTreeStart = manualTreeStart;
+        this.mirrorHub75 = mirrorHub75;
         this.tournament = tournament;
         this.repository = repository;
         this.client = client;
@@ -694,6 +697,7 @@ public sealed class TournamentRunnerForm : Form
 
         var assignments = ReadAssignments();
         if (assignments is null || !ApplyHeatGridInputs(assignments)) return false;
+        if (!TreeOutput.Confirm(this, mirrorHub75, client, heat.Entries.Select(entry => entry.LaneNumber))) return false;
 
         var commands = new List<string[]>
         {
@@ -710,7 +714,7 @@ public sealed class TournamentRunnerForm : Form
                 "SET", "DIAL", entry.LaneNumber.ToString(),
                 entry.DialMilliseconds.ToString()]);
         }
-        commands.Add(["ARM", manualTreeStart ? "MANUAL" : "AUTO"]);
+        commands.Add(TreeOutput.Arm(manualTreeStart, mirrorHub75));
         currentHeatSimulated = false;
         var generation = client.ConnectionGeneration;
         ClearFinish();

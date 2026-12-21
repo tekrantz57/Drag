@@ -16,7 +16,9 @@ tests in CI. See [project status](docs/PROJECT_STATUS.md) and the
    A 1-inch effective flag at 60 mph gives about 1,136 us of blockage; that
    calculation is not a speed rating. Establish supported limits only after
    physical four-lane testing, including real race traffic and recovery.
-3. Keep the standalone HUB75 demo. For production, the controller owns
+3. Compare Mega 0.6.14 pulse capture and scan gaps with Conventional versus
+   Conventional + HUB75 on lanes 1 and 4. Verify blanking and reboot recovery.
+   Keep the standalone HUB75 demo. For production, the controller owns
    timing and decisions; the ESP32 renders only. Keep discrete LEDs available.
    Use nonblocking updates, detect stale/lost display communication and test
    disconnects. Reaction time uses scheduled green, not measured illumination.
@@ -49,7 +51,7 @@ DragWin ideas, not yet commitments:
   and record the raw pulse widths reported by Sensor Test at representative
   speeds. Cardboard interruptions have already validated all four sensors and
   produced complete passes.
-- Validate Mega 0.6.13 at the venue. October 19 tests captured finish pulses
+- Validate Mega 0.6.14 at the venue. October 19 tests captured finish pulses
   around 1.4-2.2 ms that were rejected by the old qualification; the physical
   speed-trap signal also missed raw detection on a powered pass. Source now
   captures intervals, trap and finish on the first sampled raw edge, leaving
@@ -171,8 +173,8 @@ DragWin ideas, not yet commitments:
 
 - Confirm the physical locations of Interval 1 and Interval 2 for each lane
   and record their distances from stage for later speed/acceleration analysis.
-- Reassess Mega SRAM under four-lane load. Firmware 0.6.13 uses 3,768 bytes
-  statically (46%); the remaining 4,424 bytes are not a measured stack margin.
+- Reassess Mega SRAM under four-lane load. Firmware 0.6.14 uses 3,958 bytes
+  statically (48%); the remaining 4,234 bytes are not a measured stack margin.
 
 ## Possible future controller
 

@@ -1,5 +1,9 @@
 # Drag
 
+[DragTreePanel](DragTreePanel/README.md) is optional Waveshare ESP32-S3 display
+firmware for lanes 1 and 4. Conventional lights remain the default. Read the
+wiring guide first: Mega TX requires level shifting.
+
 Drag is an open-source slot-car drag timing and tournament-control system. An
 Arduino Mega 2560 owns beam timing, Tree sequencing, and immediate race logic;
 a .NET 10 Windows Forms application handles operator workflow, practice passes,
@@ -19,7 +23,7 @@ tournaments, reports, diagnostics, backups, and controller firmware updates.
 - Heads-up and bracket racing for two or four physical lanes.
 - Full and Pro Tree timing with configurable staging behavior and staged delay.
 - Current source adds optional on-screen Starter Button mode. Current DragWin
-  accepts protocols 12 and 13 (current Mega 0.6.13 or Due 0.1.6) for hardware practice and
+  accepts protocols 12 and 13 (current Mega 0.6.14 or Due 0.1.7) for hardware practice and
   tournament arming; these changes are not included in beta.2 downloads.
 - Current source also builds an experimental Arduino Due ISR-capture port from
   the same race sketch. See [Due bench wiring and validation](docs/DUE_PORT.md);

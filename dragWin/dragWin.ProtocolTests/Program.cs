@@ -113,6 +113,7 @@ try
         TreeMode = "PRO",
         StagingMode = "IN_ORDER",
         ManualTreeStart = true,
+        MirrorHub75 = true,
         StagedDelaySeconds = 0.750M,
         TrackLengthInches = 1320M,
         SpeedTrapLengthInches = 66M,
@@ -131,6 +132,7 @@ try
     AssertEqual(2, loadedSettings.LaneCount);
     AssertEqual("IN_ORDER", loadedSettings.StagingMode);
     AssertEqual(true, loadedSettings.ManualTreeStart);
+    AssertEqual(true, loadedSettings.MirrorHub75);
     AssertEqual(0.750M, loadedSettings.StagedDelaySeconds);
     AssertEqual(7.4M, loadedSettings.DialSeconds[3]);
     AssertEqual(4, loadedSettings.PracticeLanes[1]);
@@ -313,9 +315,9 @@ Assert(!dueLightTestIdentity.IsExpectedDragMc("0.6.4"),
     "The legacy Mega identity predicate must not accept a Due diagnostic identity.");
 
 var firmwarePackagePath = FindRepositoryFile(
-    Path.Combine("dragMC", "dist", "DragMC-mega-0.6.13.dragfw"));
+    Path.Combine("dragMC", "dist", "DragMC-mega-0.6.14.dragfw"));
 var firmwarePackage = ControllerFirmwarePackage.Load(firmwarePackagePath);
-AssertEqual("0.6.13", firmwarePackage.Manifest.FirmwareVersion);
+AssertEqual("0.6.14", firmwarePackage.Manifest.FirmwareVersion);
 AssertEqual("ARDUINO_MEGA_2560", firmwarePackage.Manifest.BoardProfile);
 AssertEqual("atmega2560", firmwarePackage.Manifest.Mcu);
 var packageHash = Convert.ToHexString(SHA256.HashData(firmwarePackage.ImageBytes));

@@ -1,7 +1,7 @@
 #include <cassert>
 #include <cstring>
 #include <iostream>
-#include "../../DragTreePanelTest/DragTreePanelTest.ino"
+#include "../../DragTreePanel/DragTreePanel.ino"
 #include "../../dragMC/PanelMirror.h"
 
 void send(const char* text) { char copy[100]; strcpy(copy,text); command(copy); }
@@ -170,7 +170,9 @@ int main() {
   Serial.input="RESET\r\n";
   testMillis+=50; loop();
   assert(!linkMode && !pixelAt(8,24));
-  send("LINK DUE");
+  send("LINK MC");
+  send("STATUS");
+  assert(Serial.output.find("DragTreePanel firmware=0.1.0 protocol=1")!=std::string::npos);
   PanelMirror mirror;
   uint8_t lamps[4]={127,0,0,64};
   auto pump=[&]() {
@@ -200,7 +202,34 @@ int main() {
   pump(); assert(!receiver.synced());
   mirror.start(PanelMirror::Race); pump(); pump();
   assert(receiver.synced() && pixelAt(8,24)==green);
+  assert(Preferences::due && Preferences::writes==1);
+  auto reboot=[]() {
+    delete renderer; renderer=nullptr;
+    delete panel; panel=nullptr;
+    Serial1.end();
+    linkController=linkMode=linkTest=false;
+    tree=State{};
+    receiver=TreeLink{};
+    setup();
+    testMillis+=25; loop();
+  };
+  reboot();
+  assert(linkController && linkMode && !receiver.synced() && !pixelAt(8,24));
+  pump(); pump();
+  assert(!receiver.synced() && !pixelAt(8,24) && Preferences::writes==1);
+  mirror.start(PanelMirror::Race); pump(); pump();
+  assert(receiver.synced() && pixelAt(8,24)==green);
   send("STOP");
+  reboot();
+  assert(!linkMode && !Preferences::due && Preferences::writes==2);
+  send("DEMO"); assert(demoRunning);
+  send("RESET");
+  Preferences::writable=false;
+  send("LINK DUE");
+  assert(linkController && Serial.output.find("WARNING startup mode not saved")!=std::string::npos);
+  Preferences::writable=true;
+  send("RESET");
+  assert(!linkController && !Preferences::due);
   delete renderer;
   delete panel;
   std::cout << "Tree panel state, commands, latch, and mapping tests passed.\n";

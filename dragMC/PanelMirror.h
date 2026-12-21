@@ -2,7 +2,7 @@
 #include <stdint.h>
 #include <string.h>
 
-// One-way bench link. Only complete light snapshots cross the UART; no clocks
+// One-way panel link. Only complete light snapshots cross the UART; no clocks
 // or race decisions come back from the display.
 class PanelMirror {
  public:

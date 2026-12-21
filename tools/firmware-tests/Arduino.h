@@ -68,3 +68,4 @@ struct TestSerial {
   }
 };
 inline TestSerial Serial;
+inline TestSerial Serial1;

@@ -8,6 +8,7 @@ public sealed class RaceSettingsForm : Form
     private readonly ComboBox treeSelector = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     private readonly ComboBox stagingModeSelector = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     private readonly ComboBox treeStartSelector = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
+    private readonly ComboBox treeOutputSelector = new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
     private readonly NumericUpDown stagedDelayInput = new()
     {
         DecimalPlaces = 3,
@@ -85,7 +86,8 @@ public sealed class RaceSettingsForm : Form
         bool exportTournamentJson,
         bool exportTournamentCsv,
         bool controllerConnected,
-        bool manualTreeStart = false)
+        bool manualTreeStart = false,
+        bool mirrorHub75 = false)
     {
         Text = "Race and Track Settings";
         StartPosition = FormStartPosition.CenterParent;
@@ -93,7 +95,7 @@ public sealed class RaceSettingsForm : Form
         MinimizeBox = false;
         MaximizeBox = false;
         ShowInTaskbar = false;
-        ClientSize = new Size(540, 490);
+        ClientSize = new Size(570, 534);
 
         modeSelector.Items.AddRange(["HEADS_UP", "BRACKET"]);
         laneCountSelector.Items.AddRange(["2", "4"]);
@@ -105,6 +107,8 @@ public sealed class RaceSettingsForm : Form
         stagingModeSelector.SelectedIndex = stagingMode == "IN_ORDER" ? 1 : 0;
         treeStartSelector.Items.AddRange(["Automatic", "Starter Button"]);
         treeStartSelector.SelectedIndex = manualTreeStart ? 1 : 0;
+        treeOutputSelector.Items.AddRange(["Conventional (7 pins per lane)", "Conventional + HUB75 (lanes 1 and 4)"]);
+        treeOutputSelector.SelectedIndex = mirrorHub75 ? 1 : 0;
         stagedDelayInput.Value = Math.Clamp(stagedDelaySeconds, stagedDelayInput.Minimum, stagedDelayInput.Maximum);
         trackLengthInput.Value = Math.Clamp(trackLengthInches, trackLengthInput.Minimum, trackLengthInput.Maximum);
         speedTrapLengthInput.Value = Math.Clamp(speedTrapLengthInches, speedTrapLengthInput.Minimum, speedTrapLengthInput.Maximum);
@@ -195,6 +199,7 @@ public sealed class RaceSettingsForm : Form
     public string StagingMode => stagingModeSelector.SelectedIndex == 1 ? "IN_ORDER" : "BOTH_BLOCKED";
     public decimal StagedDelaySeconds => stagedDelayInput.Value;
     public bool ManualTreeStart => treeStartSelector.SelectedIndex == 1;
+    public bool MirrorHub75 => treeOutputSelector.SelectedIndex == 1;
     public decimal TrackLengthInches => trackLengthInput.Value;
     public decimal SpeedTrapLengthInches => speedTrapLengthInput.Value;
     public IReadOnlyList<decimal> DialSeconds => dialInputs.Select(input => input.Value).ToArray();
@@ -219,7 +224,7 @@ public sealed class RaceSettingsForm : Form
         {
             Dock = DockStyle.Fill,
             ColumnCount = 3,
-            RowCount = 10,
+            RowCount = 11,
             Padding = new Padding(14)
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -231,6 +236,8 @@ public sealed class RaceSettingsForm : Form
         AddSettingRow(layout, 3, "Staging detection", stagingModeSelector);
         AddSettingRow(layout, 4, "Staged delay", stagedDelayInput, "seconds");
         AddSettingRow(layout, 5, "Tree start", treeStartSelector);
+        AddSettingRow(layout, 6, "Tree output", treeOutputSelector);
+        layout.SetColumnSpan(treeOutputSelector, 2);
 
         for (var lane = 0; lane < PhysicalLaneCount; lane++)
         {
@@ -244,7 +251,7 @@ public sealed class RaceSettingsForm : Form
                 Dock = DockStyle.Fill
             };
             dialInputs[lane] = input;
-            AddSettingRow(layout, lane + 6, $"Lane {lane + 1} dial", input, "seconds");
+            AddSettingRow(layout, lane + 7, $"Lane {lane + 1} dial", input, "seconds");
         }
         tab.Controls.Add(layout);
         return tab;

@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <Preferences.h>
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -7,12 +8,13 @@
 #include "TreeLink.h"
 
 using namespace TreePanel;
+constexpr char PanelFirmwareVersion[] = "0.1.0";
 State tree;
 TreeLink receiver;
 bool linkMode=false, linkTest=false;
-bool linkDue=false;
-char dueFrame[22];
-unsigned dueLength=0;
+bool linkController=false;
+char controllerFrame[22];
+unsigned controllerLength=0;
 uint32_t linkStart=0;
 uint16_t linkStep=0;
 MatrixPanel_I2S_DMA* panel = nullptr;
@@ -26,15 +28,44 @@ uint32_t sequenceAt = 0, lastFlipAt = 0;
 uint8_t brightness = 16;
 
 void help() {
-  Serial.println(F("DragTreePanelTest: 115200 baud, newline; bench display only"));
+  Serial.println(F("DragTreePanel: 115200 baud, newline"));
   Serial.println(F("STATUS | RESET | LANE n CLEAR | LANE n PRESTAGE ON/OFF | LANE n STAGE ON/OFF"));
-  Serial.println(F("LINK TEST | LINK RX | LINK DUE | STOP or RESET to exit link mode blank"));
+  Serial.println(F("LINK TEST | LINK RX | LINK MC (remembered; LINK DUE alias) | STOP or RESET restores standalone startup"));
   Serial.println(F("LANE n AMBER 1/2/3 | LANE n GO/FOUL/WIN | LANE n RT/ET/IDLE text"));
   Serial.println(F("MODE NUMBERS/TEXT/TIMING/ANIMATIONS ON/OFF | BRIGHTNESS 0..255 | DEMO | TEST | STOP"));
   Serial.println(F("RT/ET/IDLE text: up to 4 supported characters; '-' clears. CLEAR or RESET releases a foul."));
 }
 
 void cancelSequence() { demoRunning = testRunning = false; }
+
+void startControllerLink() {
+  cancelSequence();
+  tree.reset();
+  receiver=TreeLink{};
+  linkMode=linkController=true;
+  linkTest=false;
+  controllerLength=0;
+  Serial1.begin(250000,SERIAL_8N1,46,-1);
+}
+
+// Store only the input selection, never a session, sync state or lights.
+void rememberControllerLink(bool enabled) {
+  Preferences prefs;
+  if (!prefs.begin("drag-tree",false) || prefs.putBool("due",enabled)!=1)
+    Serial.println(F("WARNING startup mode not saved"));
+  prefs.end();
+}
+
+void restoreControllerLink() {
+  Preferences prefs;
+  if (!prefs.begin("drag-tree",false)) {
+    Serial.println(F("WARNING startup mode unavailable; using standalone"));
+    return;
+  }
+  const bool enabled=prefs.getBool("due",false);
+  prefs.end();
+  if (enabled) startControllerLink();
+}
 
 void reportStatus() {
   char message[96];
@@ -45,6 +76,9 @@ void reportStatus() {
     snprintf(message, sizeof(message), "STATUS display=INIT_FAILED panels=%u refresh_hz=NA", PanelCount);
   }
   Serial.println(message);
+  snprintf(message,sizeof(message),"DragTreePanel firmware=%s protocol=1",PanelFirmwareVersion);
+  Serial.println(message);
+  if (linkController) Serial.println(F("MODE LINK MC"));
   if (linkMode) Serial.println(receiver.synced() ? F("LINK SYNCED") : F("LINK UNSYNCED"));
 }
 
@@ -62,11 +96,15 @@ bool validText(const char* value) {
 void command(char* line) {
   if (linkMode) {
     if (!strcmp(line,"RESET") || !strcmp(line,"STOP")) {
-      if (linkDue) Serial1.end();
-      receiver.stop(); linkMode=linkTest=linkDue=false; tree.reset(); tree.laneNumbers=false;
+      if (linkController) {
+        Serial1.end();
+        rememberControllerLink(false);
+      }
+      receiver.stop(); linkMode=linkTest=linkController=false; tree.reset(); tree.laneNumbers=false;
       Serial.println(F("OK link stopped"));
     } else if (!strcmp(line,"STATUS")) reportStatus();
-    else if (!linkTest && !linkDue) receiver.receive(line,millis());
+    else if (!strcmp(line,"HELP")) help();
+    else if (!linkTest && !linkController) receiver.receive(line,millis());
     return;
   }
   for (char* p=line; *p; ++p) *p=static_cast<char>(toupper(static_cast<unsigned char>(*p)));
@@ -80,16 +118,16 @@ void command(char* line) {
   if (count==1 && !strcmp(tokens[0],"STATUS")) { reportStatus(); return; }
   if (!renderer) { Serial.println(F("ERROR display initialization failed; STATUS for details")); return; }
   if (count==2 && !strcmp(tokens[0],"LINK") &&
-      (!strcmp(tokens[1],"TEST") || !strcmp(tokens[1],"RX") || !strcmp(tokens[1],"DUE"))) {
+      (!strcmp(tokens[1],"TEST") || !strcmp(tokens[1],"RX") || !strcmp(tokens[1],"DUE") || !strcmp(tokens[1],"MC"))) {
     if (tree.foulLatched()) { Serial.println(F("ERROR reset foul first")); return; }
-    cancelSequence(); tree.reset(); receiver=TreeLink{};
-    linkMode=true; linkTest=!strcmp(tokens[1],"TEST"); linkStart=millis(); linkStep=0;
-    linkDue=!strcmp(tokens[1],"DUE");
-    if (linkDue) {
-      dueLength=0;
-      Serial1.begin(250000,SERIAL_8N1,46,-1);
+    if (!strcmp(tokens[1],"DUE") || !strcmp(tokens[1],"MC")) {
+      startControllerLink();
+      rememberControllerLink(true);
+    } else {
+      cancelSequence(); tree.reset(); receiver=TreeLink{};
+      linkMode=true; linkTest=!strcmp(tokens[1],"TEST"); linkStart=millis(); linkStep=0;
     }
-    Serial.println(F("OK link bench; STOP to exit")); return;
+    Serial.println(F("OK link; STOP to exit")); return;
   }
   if (count==1 && !strcmp(tokens[0],"STOP")) { cancelSequence(); tree.dirty=true; Serial.println(F("OK stopped; lane states retained")); return; }
   if (count==1 && !strcmp(tokens[0],"RESET")) { cancelSequence(); tree.reset(); Serial.println(F("OK reset")); return; }
@@ -154,18 +192,18 @@ void readSerial() {
   }
 }
 
-void readDue() {
+void readController() {
   for (unsigned budget=128; budget && Serial1.available(); --budget) {
     const int c=Serial1.read();
-    if (c=='!') dueLength=0;
+    if (c=='!') controllerLength=0;
     if (c=='\n') {
-      if (dueLength==21) {
-        dueFrame[21]='\0';
-        receiver.receive(dueFrame,millis());
+      if (controllerLength==21) {
+        controllerFrame[21]='\0';
+        receiver.receive(controllerFrame,millis());
       }
-      dueLength=0;
-    } else if (dueLength<sizeof(dueFrame)) {
-      dueFrame[dueLength++]=static_cast<char>(c);
+      controllerLength=0;
+    } else if (controllerLength<sizeof(controllerFrame)) {
+      controllerFrame[controllerLength++]=static_cast<char>(c);
     }
   }
 }
@@ -210,11 +248,13 @@ void setup() {
   if (!panel || !panel->begin()) { Serial.println(F("ERROR panel DMA initialization failed")); return; }
   panel->setBrightness8(brightness);
   renderer=new Renderer(*panel);
-  Serial.println(F("DragTreePanelTest ready; display starts blank. HELP for commands."));
+  restoreControllerLink();
+  Serial.println(F("DragTreePanel ready; display starts blank. HELP for commands."));
+  reportStatus();
 }
 void loop() {
   readSerial();
-  if (linkDue) readDue();
+  if (linkController) readController();
   const uint32_t now=millis();
   if (linkMode) {
     receiver.tick(now);
