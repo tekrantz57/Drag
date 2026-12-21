@@ -5,15 +5,23 @@ using DragWin;
 
 internal static class FirmwareUpdateTests
 {
-    public static async Task Run(string megaPath)
+    public static string PackagePath(string header, string board, string macro)
+    {
+        var definition = File.ReadLines(header).Single(line => line.StartsWith($"#define {macro} ", StringComparison.Ordinal));
+        var version = Version.Parse(definition.Split('"')[1]);
+        return Path.Combine(Path.GetDirectoryName(header)!, "dist", $"DragMC-{board}-{version}.dragfw");
+    }
+
+    public static async Task Run(string megaPath, string duePath)
     {
         var directory = Path.Combine(Path.GetTempPath(), $"drag-updater-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
         try
         {
             var mega = ControllerFirmwarePackage.Load(megaPath);
-            var duePath = Path.Combine(Path.GetDirectoryName(megaPath)!, "DragMC-due-0.1.5.dragfw");
             var due = ControllerFirmwarePackage.Load(duePath);
+            Check(Path.GetFileName(duePath) == $"DragMC-due-{due.Manifest.FirmwareVersion}.dragfw",
+                "Due firmware version does not match the sketch.");
             var bundled = ControllerFirmwarePackage.LoadBundledPackages();
             Check(FirmwareUpdatePolicy.SelectPackage(bundled, ControllerFirmwarePackage.MegaBoardProfile).Manifest.FirmwareVersion == mega.Manifest.FirmwareVersion &&
                 FirmwareUpdatePolicy.SelectPackage(bundled, ControllerFirmwarePackage.DueBoardProfile).Manifest.FirmwareVersion == due.Manifest.FirmwareVersion,

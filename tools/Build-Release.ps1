@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [ValidateSet('win-x64', 'win-arm64')]
-    [string[]]$Runtimes = @('win-x64', 'win-arm64')
+    [string[]]$Runtimes = @('win-x64', 'win-arm64'),
+    [switch]$Candidate
 )
 
 $ErrorActionPreference = 'Stop'
@@ -23,18 +24,25 @@ try {
     if ($LASTEXITCODE -ne 0 -or $changes) { throw 'Commit all source changes before packaging a release.' }
     $commit = git rev-parse HEAD
     if ($LASTEXITCODE -ne 0) { throw 'Cannot read source commit.' }
-    $tagCommit = git rev-list -n 1 $version
-    if ($LASTEXITCODE -ne 0 -or $tagCommit -ne $commit) { throw "Tag $version must identify HEAD before packaging." }
+    $buildLabel = $version
+    $buildOptions = @()
+    if ($Candidate) {
+        $buildLabel = "$version-candidate-$($commit.Substring(0, 8))"
+        $buildOptions = @("-p:GitBuildDescriptionOverride=$buildLabel")
+    } else {
+        $tagCommit = git rev-list -n 1 "refs/tags/$version"
+        if ($LASTEXITCODE -ne 0 -or $tagCommit -ne $commit) { throw "Tag $version must identify HEAD before packaging." }
+    }
 
-    $output = Join-Path $root "artifacts\release\$version-$(Get-Date -Format yyyyMMdd-HHmmss)"
+    $output = Join-Path $root "artifacts\release\$buildLabel-$(Get-Date -Format yyyyMMdd-HHmmss)"
     if (Test-Path -LiteralPath $output) { throw "Output already exists: $output" }
     New-Item -ItemType Directory -Path $output | Out-Null
     $archives = @()
     foreach ($runtime in ($Runtimes | Select-Object -Unique)) {
-        $name = "DragWin-$version-$runtime"
+        $name = "DragWin-$buildLabel-$runtime"
         $folder = Join-Path $output $name
         dotnet publish $project -c Release -r $runtime --self-contained true `
-            -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o $folder
+            -p:PublishSingleFile=false -p:DebugType=None -p:DebugSymbols=false -o $folder @buildOptions
         if ($LASTEXITCODE -ne 0) { throw "Publish failed for $runtime" }
 
         Copy-Item -LiteralPath (Join-Path $root 'tools\Start-Demo.cmd') -Destination $folder
@@ -42,6 +50,7 @@ try {
         Copy-Item -LiteralPath (Join-Path $root 'docs\TRY_DEMO.md') -Destination $folder
         Copy-Item -LiteralPath (Join-Path $root 'docs\BETA_FEEDBACK.md') -Destination $folder
         Copy-Item -LiteralPath (Join-Path $root 'docs\COMMISSIONING_CHECKLIST.md') -Destination $folder
+        Copy-Item -LiteralPath (Join-Path $root 'DragTreePanel\README.md') -Destination (Join-Path $folder 'HUB75_SETUP.md')
         Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $folder
         Copy-Item -LiteralPath (Join-Path $root 'THIRD_PARTY_NOTICES.md') -Destination $folder
         Copy-Item -LiteralPath (Join-Path $root "docs\RELEASE_$version.md") `
@@ -99,6 +108,7 @@ try {
         }
         @{
             version = $version
+            candidate = [bool]$Candidate
             sourceCommit = $commit
             runtime = $runtime
             packagedUtc = [DateTimeOffset]::UtcNow.ToString('O')

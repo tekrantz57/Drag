@@ -1,5 +1,8 @@
 # Drag
 
+The [v0.11.0-beta.1 candidate notes](docs/RELEASE_v0.11.0-beta.1.md) describe
+the current source, not the published beta below.
+
 [DragTreePanel](DragTreePanel/README.md) is optional Waveshare ESP32-S3 display
 firmware for lanes 1 and 4. Conventional lights remain the default. Read the
 wiring guide first: Mega TX requires level shifting.

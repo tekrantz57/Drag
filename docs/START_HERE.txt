@@ -1,5 +1,5 @@
 DRAG - FREE SLOT-CAR DRAG RACING SOFTWARE
-Demo beta v0.10.0-beta.2
+DragWin v0.11.0-beta.1
 
 No track or controller needed. No .NET installation needed.
 

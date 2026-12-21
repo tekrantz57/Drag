@@ -2,8 +2,8 @@
 
 ## Download And Start
 
-1. Download `DragWin-v0.10.0-beta.2-win-x64.zip` from the
-   [GitHub prerelease](https://github.com/tekrantz57/Drag/releases/tag/v0.10.0-beta.2).
+1. Use your supplied DragWin ZIP or get the Windows x64 ZIP from
+   [GitHub releases](https://github.com/tekrantz57/Drag/releases). Use ARM64 only on an ARM64 machine.
    Most Intel and AMD Windows computers use this package. Use the `win-arm64`
    package only for Windows on ARM.
 2. Right-click the ZIP and choose **Extract All**. Keep all extracted files
