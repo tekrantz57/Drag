@@ -10,6 +10,8 @@ uint16_t pixelAt(int x, int y) {
   return panel->pixels[py][px];
 }
 int main() {
+  assert(panelConfig().getPixelColorDepthBits() == 4);
+  assert(panelConfig().i2sspeed == HUB75_I2S_CFG::HZ_16M);
   MatrixPanel_I2S_DMA::beginSucceeds = false;
   setup();
   assert(!renderer);

@@ -2,8 +2,12 @@
 #include <cstdint>
 struct HUB75_I2S_CFG {
   enum Driver { SHIFTREG };
+  enum Clock { HZ_10M, HZ_16M, HZ_20M } i2sspeed = HZ_10M;
   struct Pins { int r1,g1,b1,r2,g2,b2,a,b,c,d,e,lat,oe,clk; } gpio{};
   bool clkphase = true, double_buff = false;
+  int depth = 8;
+  void setPixelColorDepthBits(int bits) { depth = bits; }
+  int getPixelColorDepthBits() const { return depth; }
   Driver driver = SHIFTREG;
   int chain_length;
   HUB75_I2S_CFG(int, int, int chain) : chain_length(chain) {}

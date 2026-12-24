@@ -58,6 +58,25 @@ snapshots are exclusive to lamp tests; S/D race sessions retain the foul latch.
 X ends either session. The first sync must arrive before any lights can appear.
 No return channel, availability interlock or display compensation yet.
 
+## Panel refresh bench record 2026-12-23
+
+One Waveshare P4 64x32 panel, ESP32-S3-RGB-Matrix, standalone `DEMO`.
+Post-v0.11.0-beta.1 experiment. Keep **4 bits per channel at 16 MHz**.
+Double buffering stayed on, startup brightness stayed at 16/255 and the
+controller link stayed at 250000 baud. No DragMC timing changes.
+
+| Bits/channel | Requested pixel clock | STATUS refresh_hz | Calculated frame period | Observation |
+|---|---|---:|---:|---|
+| 8 | Default | 76 | 13.16 ms | Earlier single-panel baseline |
+| 4 | 10 MHz | 651 | 1.54 ms | Demo looked good; fallback setting |
+| 4 | 20 MHz | 1302 | 0.77 ms | Unreadable; rejected |
+| 4 | 16 MHz | 1041 | 0.96 ms | Readable demo; selected |
+
+The driver's calculated rate rose about 13.7 times over the earlier baseline.
+Neither the actual pixel clock nor time from scheduled green to visible light
+was measured. This does not establish reaction-time accuracy or dual-panel
+performance. The Waveshare build and both panel-count host tests passed.
+
 ## Bench record 2026-12-20
 
 DragWin, Due 0.1.5 (bench option on), one Waveshare panel reporting 76 Hz.
@@ -124,7 +143,7 @@ With power off, connect controller HUB75 output to the first panel input, and it
 
 ## Build
 
-**Arduino IDE bench setup:** Select **Waveshare ESP32-S3-RGB-Matrix** and install **ESP32 HUB75 LED MATRIX PANEL DMA Display 3.1.1** (MrCodetastic), plus Adafruit GFX and its Adafruit BusIO dependency. Open `DragTreePanel.ino` directly without copying in the bundled Waveshare driver. Check **32 MB flash**, **OPI PSRAM**, **Hardware CDC and JTAG**, and **USB CDC On Boot: Enabled**. This board profile and installed HUB75 library have been compile-tested in the IDE; that does not verify upload, DMA initialization, or physical refresh.
+**Arduino IDE bench setup:** Select **Waveshare ESP32-S3-RGB-Matrix** and install **ESP32 HUB75 LED MATRIX PANEL DMA Display 3.1.3** (MrCodetastic), plus Adafruit GFX and its Adafruit BusIO dependency. Open `DragTreePanel.ino` directly without copying in the bundled Waveshare driver. Check **32 MB flash**, **OPI PSRAM**, **Hardware CDC and JTAG**, and **USB CDC On Boot: Enabled**. The refresh settings are in `PanelHardware.h`.
 
 **Alternate build used for the original CLI checks:** Waveshare's examples bundle their own HUB75 driver next to the sketch. To reproduce that separate build:
 

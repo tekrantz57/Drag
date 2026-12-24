@@ -25,6 +25,12 @@ tests in CI. See [project status](docs/PROJECT_STATUS.md) and the
    Compare scheduled green, controller output and UART traffic to visible
    light using a suitable optical detector and logic analyzer. Measure latency
    and variation per lane on one and two panels before considering compensation.
+   Next panel bench test: compare 3 bits per channel at 16 MHz with the
+   [4-bit baseline](DragTreePanel/README.md#panel-refresh-bench-record-2026-12-23).
+   Keep brightness, palette and buffering fixed. Record STATUS and check DEMO
+   for legibility, flicker and ghosting. Then try independent RGB adjustments
+   for staging whites, amber, green and red under track lighting. Check with
+   Randy before choosing colors; the driver's CIE correction is nonlinear.
 4. Keep supporting Mega. Evaluate Due as the competition candidate after
    qualification; do not wait for ESP32-S31. Retain the shared sketch,
    pulse generator, WinForms/.NET 10, SQLite and optional speech backends.
