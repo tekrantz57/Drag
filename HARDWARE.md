@@ -37,13 +37,32 @@ level.
 
 ## Sensor Wiring
 
-Assume one Ethernet twisted pair per sensor output:
+Print the [four-lane wiring plan](docs/Drag-4-Lane-Sensor-Wiring.pdf) and
+[board pinouts](docs/Drag-Pinout-Mega-Due.pdf) for the track. The proposed
+plan uses nine CAT5 cables as wiring only, never Ethernet or PoE. For each
+zone use two signal cables (one per row) and one dedicated VCC cable:
+
+| Zone | First signal row | Second signal row | Power |
+| --- | --- | --- | --- |
+| Start | C1 pre-stage | C2 stage | C3 |
+| Optional intervals | C4 interval 1 | C5 interval 2 | C6 |
+| Finish | C7 speed trap | C8 finish | C9 |
+
+Lane pairs in every cable: 1 orange, 2 green, 3 blue, 4 brown. Label both
+ends by cable ID, lane and function. In signal cables, solid is DO and
+striped is that sensor's GND. In power cables **both conductors carry VCC**:
+solid feeds the first row in travel order, striped the second. Use connectors
+that cannot mate between power and signal. A spare cable, if pulled, stays
+isolated at both ends. The full harness still needs track validation.
+
+For the Mega, one twisted pair per sensor output:
 
 ```text
-LM393 sensor OUT  ---------------- Mega sensor input, such as A0
-LM393 sensor GND  ---------------- Mega GND
-                              |
-                              +-- 10k pulldown resistor -- Mega GND
+LM393 sensor OUT  ----------+----- Mega sensor input, such as A0
+                            |
+                          10 kOhm
+                            |
+LM393 sensor GND  ----------+----- GND block
 ```
 
 The 10k pulldown resistor belongs between the Mega input node and ground. In
@@ -56,14 +75,21 @@ Use the twisted pair as signal plus ground return for that sensor. Avoid using
 one cable pair for two unrelated sensor signals, because the twist is most
 useful when the signal wire and its return wire run together.
 
-Sensor power can use another Ethernet pair, or multiple pairs in parallel if
-the cable run is long:
+For the nine-cable plan use an external regulated sensor supply sized for
+the measured load. Connect each VCC conductor to its own sensor. Tie the
+controller ground and supply negative to the sensor ground block. Do not
+parallel supply positive outputs or route motor current via this block.
 
 ```text
-LM393 VCC  ---------------- Mega/controller +5V
-LM393 GND  ---------------- Mega/controller GND
+LM393 VCC  ---------------- VCC block ---- regulated sensor supply +
+LM393 GND  ---------------- GND block ---- regulated sensor supply -
+                                |
+                           controller GND
 ```
 
+Use 5 V for the tested Mega setup. For direct Due wiring use verified 3.3 V
+modules, **never 5 V on a Due input**. Do not carry Mega pulldowns over
+blindly. Verify clear and blocked levels under load; see [Due wiring](docs/DUE_PORT.md).
 Keep sensor cables separated from track power, motor feeds, and high-current
 tree-light wiring where practical.
 

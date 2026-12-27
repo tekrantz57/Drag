@@ -14,7 +14,10 @@ Mega / clone model: ____________________  Serial port: ____________________
 
 - [ ] Disconnect power before changing wiring. Verify the documented Mega pin map.
 - [ ] Sensor ground and controller ground are common; verify sensor power polarity.
-- [ ] Each active-HIGH input has the documented 10k pulldown.
+- [ ] Check the [nine-cable plan](Drag-4-Lane-Sensor-Wiring.pdf) if used.
+      Verify cable IDs and continuity before connecting modules or boards.
+- [ ] Mega: check 10k input pulldowns and loaded signal levels. Due: follow
+      [3.3 V and pulldown precautions](DUE_PORT.md), not the Mega circuit.
 - [ ] Extended interrupter terminals are insulated and connected by function:
       LED anode/cathode and phototransistor collector/emitter, not mirrored pad position.
 - [ ] Optical components are rigidly supported; leads do not support the assembly.

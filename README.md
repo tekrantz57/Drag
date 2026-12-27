@@ -149,6 +149,8 @@ sharing any diagnostic material.
 - [Beta package verification](docs/BETA_VERIFICATION.md)
 - [Current project status](docs/PROJECT_STATUS.md)
 - [Hardware and wiring](HARDWARE.md)
+- [Four-lane sensor wiring plan and termination worksheet (PDF)](docs/Drag-4-Lane-Sensor-Wiring.pdf)
+- [Mega and Due pinouts, one sheet per board (PDF)](docs/Drag-Pinout-Mega-Due.pdf)
 - [Four-lane commissioning checklist](docs/COMMISSIONING_CHECKLIST.md)
 - [Tournament behavior](docs/TOURNAMENTS.md)
 - [Controller firmware updates](docs/CONTROLLER_FIRMWARE_UPDATE.md)
