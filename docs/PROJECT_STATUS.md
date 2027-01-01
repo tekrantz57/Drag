@@ -13,7 +13,7 @@ See `TRY_DEMO.md`; four-lane physical validation is still pending.
 
 ## Current Source
 
-- DragMC Mega 0.6.14 and experimental Due 0.1.7 use printable
+- DragMC Mega 0.6.15 and experimental Due 0.1.8 use printable
   [protocol 13](SERIAL_PROTOCOL.md#protocol-13-wire-format). Update DragWin
   first; it supports protocols 12 and 13 for practice and tournament arming.
   Setup is acknowledged and held until ARM; incomplete or interrupted results
@@ -99,7 +99,7 @@ See `TRY_DEMO.md`; four-lane physical validation is still pending.
   reported that both practice-window and tournament starter buttons work as
   intended. This validates those workflows, not at-speed sensor capture.
 
-- Four-lane and two-lane race models, with two-lane mode using lanes 1 and 4.
+- Four lanes or any two physical lanes. Middle-pair hardware validation is pending.
 - Heads-up and bracket logic, Full and Pro Trees, staging modes, staged delay,
   dial-ins, reaction times, breakouts, placements, fouls, and DNFs.
 - Practice passes, tournaments, lane choice, byes, history, reports, exports,
@@ -162,7 +162,7 @@ The next venue milestone is a two-lane bracket heat independent of Trackmate.
   YATSS helper protocol and Piper model caching have been verified on ARM64
   Wine 11.
 
-Mega 0.6.14 uses 3,958 bytes of static SRAM (48%), leaving 4,234 for runtime.
+Mega 0.6.15 uses 3,962 bytes of static SRAM (48%), leaving 4,230 for runtime.
 The Serial1 mirror adds 190 bytes versus 0.6.13. For comparison, 0.6.13 used 3,768 bytes of static SRAM (46% of 8,192), leaving 4,424
 bytes for runtime use. Rebuilding 0.6.12 with the same tools used 6,857 bytes,
 leaving 1,335. Of the 3,089 bytes recovered, 1,536 come from shrinking the

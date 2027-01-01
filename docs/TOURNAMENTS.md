@@ -1,7 +1,10 @@
 # Tournament Behavior
 
 DragWin supports heads-up and bracket tournaments with two or four active
-lanes. Two-lane mode uses physical lanes 1 and 4. Tournament setup selects
+lanes. Choose any two physical lanes or all four. The setup defaults to the
+Race settings, but each tournament keeps its own selection across rounds,
+byes, restarts and changes to practice settings. Earlier two-lane tournaments
+retain lanes 1 and 4. Create a new event to race on another pair. Tournament setup selects
 racers and cars from the local SQLite database, then generates heats and stores
 their progression and results.
 

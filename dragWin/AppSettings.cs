@@ -7,6 +7,7 @@ public sealed class AppSettings
 {
     public string RaceMode { get; set; } = "BRACKET";
     public int LaneCount { get; set; } = 4;
+    public int LanePairMask { get; set; } = LaneLayout.Outer;
     public string TreeMode { get; set; } = "FULL";
     public string StagingMode { get; set; } = "BOTH_BLOCKED";
     public bool ManualTreeStart { get; set; }
@@ -72,6 +73,8 @@ public static class AppSettingsStore
             ? settings.RaceMode
             : "BRACKET";
         settings.LaneCount = settings.LaneCount is 2 or 4 ? settings.LaneCount : 4;
+        if (!LaneLayout.IsPair(settings.LanePairMask)) settings.LanePairMask = LaneLayout.Outer;
+        var layout = new LaneLayout(settings.LaneCount, settings.LanePairMask);
         settings.TreeMode = settings.TreeMode is "FULL" or "PRO" ? settings.TreeMode : "FULL";
         settings.StagingMode = settings.StagingMode == "IN_ORDER" ? "IN_ORDER" : "BOTH_BLOCKED";
         settings.StagedDelaySeconds = Math.Clamp(settings.StagedDelaySeconds, 0M, 5.000M);
@@ -89,13 +92,13 @@ public static class AppSettingsStore
                 60.000M))
             .ToArray();
         settings.PracticeLanes = (settings.PracticeLanes ?? [])
-            .Where(lane => lane is >= 1 and <= 4)
+            .Where(layout.Contains)
             .Distinct()
             .Order()
             .ToArray();
         if (settings.PracticeLanes.Length == 0)
         {
-            settings.PracticeLanes = [1];
+            settings.PracticeLanes = [layout.Lanes[0]];
         }
         settings.IntervalTimerLanes = (settings.IntervalTimerLanes ?? [])
             .Where(lane => lane is >= 1 and <= 4)

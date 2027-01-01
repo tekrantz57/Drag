@@ -1,10 +1,13 @@
 # Drag
 
-The [v0.11.0-beta.1 candidate notes](docs/RELEASE_v0.11.0-beta.1.md) describe
-the current source, not the published beta below.
+Selectable physical lane pairs are newer than [v0.11.0-beta.1](docs/RELEASE_v0.11.0-beta.1.md).
+Install matching controller firmware via File > Update Controller Firmware.
+In Configure > Race and track settings > Race > Active lanes, select **2 and 3**
+for the middle lanes. Wire to the original lane 2 and 3 pins, not 1 and 4.
+New tournaments default to this choice; existing events retain their own layout.
 
 [DragTreePanel](DragTreePanel/README.md) is optional Waveshare ESP32-S3 display
-firmware for lanes 1 and 4. Conventional lights remain the default. Read the
+firmware for the selected pair. Conventional lights remain the default. Read the
 wiring guide first: Mega TX requires level shifting.
 
 Drag is an open-source slot-car drag timing and tournament-control system. An
@@ -26,7 +29,7 @@ tournaments, reports, diagnostics, backups, and controller firmware updates.
 - Heads-up and bracket racing for two or four physical lanes.
 - Full and Pro Tree timing with configurable staging behavior and staged delay.
 - Current source adds optional on-screen Starter Button mode. Current DragWin
-  accepts protocols 12 and 13 (current Mega 0.6.14 or Due 0.1.7) for hardware practice and
+  accepts protocols 12 and 13 (current Mega 0.6.15 or Due 0.1.8) for hardware practice and
   tournament arming; these changes are not included in beta.2 downloads.
 - Current source also builds an experimental Arduino Due ISR-capture port from
   the same race sketch. See [Due bench wiring and validation](docs/DUE_PORT.md);
@@ -88,7 +91,7 @@ successfully; DragWin does not invoke native Linux avrdude.
 
 - Controller: Arduino Mega 2560.
 - Serial: USB serial at 115200 baud.
-- Lanes: four, with two-lane mode using physical lanes 1 and 4.
+- Lanes: all four or any physical pair (legacy two-lane default: 1 and 4).
 - Required sensors: pre-stage, stage, speed trap, and finish in every lane.
 - Optional sensors: Interval 1 and Interval 2 in each lane.
 - Current LM393 polarity: active-HIGH, with 10k input pulldowns recommended.

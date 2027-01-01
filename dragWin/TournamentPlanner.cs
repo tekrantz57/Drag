@@ -9,7 +9,8 @@ public sealed class TournamentPlanner
         int laneCount,
         int roundNumber,
         int? randomSeed = null,
-        IReadOnlyDictionary<long, long?>? priorReactionMicroseconds = null)
+        IReadOnlyDictionary<long, long?>? priorReactionMicroseconds = null,
+        int lanePairMask = LaneLayout.Outer)
     {
         ArgumentNullException.ThrowIfNull(cars);
         if (laneCount is not (2 or 4))
@@ -58,7 +59,7 @@ public sealed class TournamentPlanner
         }
 
         var advanceCount = laneCount / 2;
-        var physicalLanes = laneCount == 2 ? new[] { 1, 4 } : new[] { 1, 2, 3, 4 };
+        var physicalLanes = new LaneLayout(laneCount, lanePairMask).Lanes;
         var heats = bestCandidate!
             .Select((heatCars, heatIndex) =>
             {

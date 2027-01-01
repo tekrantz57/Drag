@@ -714,12 +714,13 @@ try
     {
         versionConnection.Open();
         using var versionCommand = versionConnection.CreateCommand();
-        versionCommand.CommandText = "PRAGMA user_version = 3;";
+        versionCommand.CommandText = "ALTER TABLE tournaments DROP COLUMN lane_pair_mask; PRAGMA user_version = 3;";
         versionCommand.ExecuteNonQuery();
     }
     repository.RetireCar(car.Id);
     var legacyRestore = repository.RestoreBackup(legacyBackupPath, safetyBackupPath);
     AssertEqual(legacyBackupPath, legacyRestore.RestoredFromPath);
+    AssertEqual(LaneLayout.Outer, repository.GetTournamentReport(tournament.Id).Tournament.LanePairMask);
     AssertEqual("Test Car Updated", repository.GetCars().Single().Name);
 
     Directory.CreateDirectory(automaticBackupDirectory);
@@ -745,8 +746,37 @@ try
     _ = new RaceRepository(databasePath, automaticBackupDirectory);
     Assert(Directory.EnumerateFiles(
             automaticBackupDirectory,
-            "dragWin-before-schema-v3-to-v5-*.db").Any(),
+            "dragWin-before-schema-v3-to-v6-*.db").Any(),
         "A pre-migration safety backup should be created.");
+    foreach (var pair in new[] { 3, 5, 9, 6, 10, 12 })
+    {
+        var demo = DemoTournamentFactory.Create(repository, 2, pair);
+        var reopened = new RaceRepository(databasePath, automaticBackupDirectory);
+        var saved = reopened.GetTournaments().Single(t => t.Id == demo.Id);
+        AssertEqual(pair, saved.LanePairMask);
+        var firstHeat = reopened.GetLatestRound(saved.Id).Heats.First();
+        var assignments = firstHeat.Entries.ToDictionary(e => e.Car.Id, e => e.LaneNumber);
+        assignments[firstHeat.Entries.First().Car.Id] = Enumerable.Range(1, 4).First(n => !saved.Layout.Contains(n));
+        var rejected = false;
+        try { reopened.UpdateHeatLanes(saved.Id, 1, firstHeat.HeatNumber, assignments); }
+        catch (InvalidOperationException) { rejected = true; }
+        Assert(rejected, "Out-of-pair lane assignment accepted.");
+        while (true)
+        {
+            var round = reopened.RecoverTournamentProgress(saved, planner);
+            if (!reopened.GetTournaments().Any(t => t.Id == demo.Id)) break;
+            Assert(round.RoundNumber <= 3, "Demo did not advance.");
+            foreach (var heat in round.Heats)
+            {
+                Assert(heat.Entries.Select(e => e.LaneNumber).Order().SequenceEqual(saved.Layout.Lanes),
+                    "Tournament changed physical lanes.");
+                var results = heat.Entries.Select((e, i) =>
+                    new RunResult(e.Car.Id, RunLegality.Legal, i + 1, 1000 + i, null, false, Source: ResultSource.Simulated)).ToArray();
+                reopened.SaveHeatResults(saved.Id, round.RoundNumber, heat.HeatNumber, results, new HashSet<long> { results[0].CarId });
+            }
+        }
+        AssertEqual(pair, reopened.GetTournamentReport(saved.Id).Tournament.LanePairMask);
+    }
 }
 finally
 {

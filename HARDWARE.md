@@ -328,8 +328,11 @@ Product references:
 
 ## Two-lane Mode
 
-Two-lane mode uses physical lanes 1 and 4. Lanes 2 and 3 are ignored and their
-race lights are forced off.
+Keep the same physical pin assignments for all layouts. Two-lane mode defaults
+to 1 and 4; Mega 0.6.15 and Due 0.1.8 also support any other pair. For a middle
+pair installation wire to lanes 2 and 3 and select that pair in DragWin.
+Keep any separate timing system electrically independent. Sensor Test can
+still inspect all four lanes; select the wired lanes before testing.
 
 ## Interval Timing
 

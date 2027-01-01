@@ -20,6 +20,8 @@ void resetTest(RaceMode mode) {
   lightTestEnabled = false;
   stagedDelayMs = DEFAULT_STAGED_DELAY_MS;
   activeLaneCount = 4;
+  leftLane = 0;
+  rightLane = 3;
   heatLaneMask = splitLaneMask = 0x0F;
   sensorMonitorEnabled = false;
   sensorMonitorLaneMask = 0x0F;
@@ -592,6 +594,34 @@ int main() {
   prepareRaceResults();
   enterState(TreeState::WaitingForAllLanes, 0);
   assert(!raceResultsPending);
+  command("RESET");
+  stage(false);
+  for (const auto pair : {"1,2", "1,3", "1,4", "2,3", "2,4", "3,4"}) {
+    command(std::string("SET:LANES:2:") + pair);
+    assert(heatLaneMask == ((1U << (pair[0] - '1')) | (1U << (pair[2] - '1'))));
+  }
+  command("SET:LANES:2:2,3");
+  for (const auto invalid : {"2:2,2", "2:3,2", "2:0,3", "2:2,5", "4:2,3", "2:2,3,4"}) {
+    command(std::string("SET:LANES:") + invalid);
+    assert(heatLaneMask == 6 && activeLaneCount == 2);
+  }
+  command("SET:HEAT_LANES:1");
+  assert(heatLaneMask == 6);
+  Serial1.writeQuota = 127;
+  Serial1.output.clear();
+  command("LIGHT_TEST:START:HUB75:2,3");
+  loop();
+  command("LIGHT_TEST:SET:3:GREEN:1");
+  loop();
+  assert(Serial1.output.substr(33, 8) == "00000020");
+  command("LIGHT_TEST:STOP");
+  loop();
+  command("SET:HEAT_LANES:3");
+  command("ARM:AUTO:13:HUB75");
+  assert(raceArmed && panelLeft == 1 && panelRight == 2 && heatLaneMask == 4);
+  command("RESET");
+  command("SET:LANES:2");
+  assert(heatLaneMask == 9);
   std::cout << "Firmware result delivery tests passed.\n";
   return 0;
 }

@@ -166,7 +166,7 @@ public sealed class TournamentRunnerForm : Form
         this.speechVoiceName = speechVoiceName;
         this.speechBackend = speechBackend;
         this.reportExportOptions = reportExportOptions;
-        Text = $"Run Tournament - {tournament.Name}";
+        Text = $"Run Tournament - {tournament.Name} | Lanes: {tournament.Layout}";
         if (demoMode)
         {
             Text += " - Demo";
@@ -204,9 +204,7 @@ public sealed class TournamentRunnerForm : Form
             DisplayStyle = DataGridViewComboBoxDisplayStyle.DropDownButton,
             FillWeight = 38
         };
-        foreach (var lane in tournament.LaneCount == 2
-                     ? new[] { 1, 4 }
-                     : new[] { 1, 2, 3, 4 })
+        foreach (var lane in tournament.Layout.Lanes)
         {
             laneColumn.Items.Add(lane);
         }
@@ -451,7 +449,7 @@ public sealed class TournamentRunnerForm : Form
 
         laneChoiceSession = new LaneChoiceSession(
             heat.Entries,
-            tournament.LaneCount == 2 ? [1, 4] : [1, 2, 3, 4]);
+            tournament.Layout.Lanes);
         confirmLaneChoiceButton.Visible = true;
         SetPhase(RunnerPhase.ChoosingLanes);
         RefreshLaneChoiceGrid();
@@ -697,11 +695,11 @@ public sealed class TournamentRunnerForm : Form
 
         var assignments = ReadAssignments();
         if (assignments is null || !ApplyHeatGridInputs(assignments)) return false;
-        if (!TreeOutput.Confirm(this, mirrorHub75, client, heat.Entries.Select(entry => entry.LaneNumber))) return false;
+        if (!TreeOutput.Confirm(this, mirrorHub75, client, heat.Entries.Select(entry => entry.LaneNumber), tournament.Layout)) return false;
 
         var commands = new List<string[]>
         {
-            new[] { "SET", "LANES", tournament.LaneCount.ToString() },
+            tournament.Layout.SetupCommand(),
             new[] { "SET", "MODE", "BRACKET" },
             new[] { "SET", "TREE", "FULL" },
             new[] { "SET", "STAGING_MODE", stagingMode },
@@ -803,7 +801,8 @@ public sealed class TournamentRunnerForm : Form
         foreach (DataGridViewRow row in lanesGrid.Rows)
         {
             var entry = (RoundEntry)row.Tag!;
-            if (!int.TryParse(row.Cells["Lane"].Value?.ToString(), out var lane) || !used.Add(lane))
+            if (!int.TryParse(row.Cells["Lane"].Value?.ToString(), out var lane) ||
+                !tournament.Layout.Contains(lane) || !used.Add(lane))
             {
                 MessageBox.Show(this, "Every car needs a unique available lane.", Text);
                 return null;

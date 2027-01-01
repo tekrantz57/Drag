@@ -52,7 +52,10 @@ public sealed class LightTreeTestForm : Form
 
     private readonly bool mirrorHub75;
 
-    public LightTreeTestForm(DragSerialClient client, bool mirrorHub75 = false)
+    private readonly int[] physicalLanes;
+    private readonly string[] startCommand;
+
+    public LightTreeTestForm(DragSerialClient client, bool mirrorHub75 = false, int laneMask = LaneLayout.All)
     {
         this.client = client;
         this.mirrorHub75 = mirrorHub75;
@@ -61,9 +64,12 @@ public sealed class LightTreeTestForm : Form
         MinimumSize = new Size(560, 650);
         Size = new Size(620, 720);
 
-        for (var lane = 1; lane <= 4; lane++)
+        var layout = laneMask == LaneLayout.All ? new LaneLayout(mirrorHub75 ? 2 : 4) : new LaneLayout(2, laneMask);
+        physicalLanes = layout.Lanes;
+        startCommand = !mirrorHub75 ? ["LIGHT_TEST", "START"] : layout.CustomPair
+            ? ["LIGHT_TEST", "START", "HUB75", layout.Pair] : ["LIGHT_TEST", "START", "HUB75"];
+        foreach (var lane in physicalLanes)
         {
-            if (mirrorHub75 && lane is 2 or 3) continue;
             laneSelector.Items.Add($"Lane {lane}");
         }
         laneSelector.SelectedIndex = 0;
@@ -192,7 +198,7 @@ public sealed class LightTreeTestForm : Form
         return footer;
     }
 
-    private int SelectedLane => mirrorHub75 && laneSelector.SelectedIndex == 1 ? 4 : laneSelector.SelectedIndex + 1;
+    private int SelectedLane => physicalLanes[laneSelector.SelectedIndex];
 
     private void SendStart()
     {
@@ -204,8 +210,7 @@ public sealed class LightTreeTestForm : Form
 
         try
         {
-            if (mirrorHub75) client.Send("LIGHT_TEST", "START", "HUB75");
-            else client.Send("LIGHT_TEST", "START");
+            client.Send(startCommand);
         }
         catch (Exception exception)
         {
@@ -329,8 +334,7 @@ public sealed class LightTreeTestForm : Form
     private void HandleMessage(ProtocolMessage message)
     {
         if (closing || IsDisposed) return;
-        if (mirrorHub75 ? message.Parts is ["ACK", "LIGHT_TEST", "START", "HUB75"]
-            : message.Parts is ["ACK", "LIGHT_TEST", "START"])
+        if (message.Parts.SequenceEqual(startCommand.Prepend("ACK")))
         {
             if (!testActive)
             {

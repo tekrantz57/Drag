@@ -5,7 +5,7 @@ namespace DragWin;
 
 public sealed class RaceRepository
 {
-    private const int CurrentSchemaVersion = 5;
+    private const int CurrentSchemaVersion = 6;
     private readonly string connectionString;
     private readonly string automaticBackupDirectory;
 
@@ -233,7 +233,7 @@ public sealed class RaceRepository
         using var command = connection.CreateCommand();
         command.CommandText =
             """
-            SELECT id, name, lane_count
+            SELECT id, name, lane_count, lane_pair_mask
             FROM tournaments
             WHERE status IN ('ACTIVE', 'DRAFT')
             ORDER BY created_utc DESC;
@@ -243,7 +243,7 @@ public sealed class RaceRepository
         while (reader.Read())
         {
             tournaments.Add(new Tournament(
-                reader.GetInt64(0), reader.GetString(1), reader.GetInt32(2)));
+                reader.GetInt64(0), reader.GetString(1), reader.GetInt32(2), reader.GetInt32(3)));
         }
         return tournaments;
     }
@@ -329,11 +329,24 @@ public sealed class RaceRepository
 
             var nextRound = planner.CreateRound(
                 cars, tournament.LaneCount, round.RoundNumber + 1,
-                priorReactionMicroseconds: reactions);
+                priorReactionMicroseconds: reactions, lanePairMask: tournament.LanePairMask);
             SaveRound(tournament.Id, nextRound);
             round = nextRound;
         }
         return round;
+    }
+
+    private static void CheckTournamentLanes(SqliteTransaction transaction, long tournamentId, IEnumerable<int> lanes)
+    {
+        using var command = transaction.Connection!.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT lane_count, lane_pair_mask FROM tournaments WHERE id = $id";
+        command.Parameters.AddWithValue("$id", tournamentId);
+        using var reader = command.ExecuteReader();
+        if (!reader.Read()) throw new InvalidOperationException("Tournament not found.");
+        var layout = new LaneLayout(reader.GetInt32(0), reader.GetInt32(1));
+        if (!lanes.All(layout.Contains))
+            throw new InvalidOperationException($"Use only the tournament's physical lanes: {layout}.");
     }
 
     public void UpdateHeatLanes(
@@ -344,6 +357,7 @@ public sealed class RaceRepository
     {
         using var connection = OpenConnection();
         using var transaction = connection.BeginTransaction();
+        CheckTournamentLanes(transaction, tournamentId, laneByCarId.Values);
         using (var clearCommand = connection.CreateCommand())
         {
             clearCommand.Transaction = transaction;
@@ -362,7 +376,8 @@ public sealed class RaceRepository
             clearCommand.Parameters.AddWithValue("$tournament", tournamentId);
             clearCommand.Parameters.AddWithValue("$round", roundNumber);
             clearCommand.Parameters.AddWithValue("$heat", heatNumber);
-            clearCommand.ExecuteNonQuery();
+            if (clearCommand.ExecuteNonQuery() != laneByCarId.Count)
+                throw new InvalidOperationException("Each entrant needs a lane.");
         }
         foreach (var assignment in laneByCarId)
         {
@@ -388,7 +403,8 @@ public sealed class RaceRepository
             command.Parameters.AddWithValue("$round", roundNumber);
             command.Parameters.AddWithValue("$heat", heatNumber);
             command.Parameters.AddWithValue("$car", assignment.Key);
-            command.ExecuteNonQuery();
+            if (command.ExecuteNonQuery() != 1)
+                throw new InvalidOperationException("Lane assignment does not match this heat.");
         }
         transaction.Commit();
     }
@@ -605,7 +621,7 @@ public sealed class RaceRepository
         using var tournamentCommand = connection.CreateCommand();
         tournamentCommand.CommandText =
             """
-            SELECT id, name, lane_count, status, created_utc
+            SELECT id, name, lane_count, status, created_utc, lane_pair_mask
             FROM tournaments
             WHERE id = $tournament;
             """;
@@ -619,7 +635,7 @@ public sealed class RaceRepository
         var tournament = new Tournament(
             tournamentReader.GetInt64(0),
             tournamentReader.GetString(1),
-            tournamentReader.GetInt32(2));
+            tournamentReader.GetInt32(2), tournamentReader.GetInt32(5));
         var status = tournamentReader.GetString(3);
         var createdAt = DateTimeOffset.Parse(
             tournamentReader.GetString(4),
@@ -788,13 +804,16 @@ public sealed class RaceRepository
     public Tournament CreateTournament(
         string name,
         int laneCount,
-        IReadOnlyCollection<long> carIds)
+        IReadOnlyCollection<long> carIds,
+        int lanePairMask = LaneLayout.Outer)
     {
         name = RequiredName(name, nameof(name));
         if (laneCount is not (2 or 4))
         {
             throw new ArgumentOutOfRangeException(nameof(laneCount));
         }
+        if (laneCount == 4) lanePairMask = LaneLayout.Outer;
+        if (!LaneLayout.IsPair(lanePairMask)) throw new ArgumentOutOfRangeException(nameof(lanePairMask));
         if (carIds.Count == 0 || carIds.Distinct().Count() != carIds.Count)
         {
             throw new ArgumentException("Select one or more unique cars.", nameof(carIds));
@@ -806,12 +825,13 @@ public sealed class RaceRepository
         tournamentCommand.Transaction = transaction;
         tournamentCommand.CommandText =
             """
-            INSERT INTO tournaments(name, lane_count, status, created_utc)
-            VALUES ($name, $lanes, 'ACTIVE', $created);
+            INSERT INTO tournaments(name, lane_count, lane_pair_mask, status, created_utc)
+            VALUES ($name, $lanes, $pair, 'ACTIVE', $created);
             SELECT last_insert_rowid();
             """;
         tournamentCommand.Parameters.AddWithValue("$name", name);
         tournamentCommand.Parameters.AddWithValue("$lanes", laneCount);
+        tournamentCommand.Parameters.AddWithValue("$pair", lanePairMask);
         tournamentCommand.Parameters.AddWithValue("$created", DateTimeOffset.UtcNow.ToString("O"));
         var tournamentId = (long)tournamentCommand.ExecuteScalar()!;
 
@@ -830,13 +850,14 @@ public sealed class RaceRepository
         }
 
         transaction.Commit();
-        return new Tournament(tournamentId, name, laneCount);
+        return new Tournament(tournamentId, name, laneCount, lanePairMask);
     }
 
     public void SaveRound(long tournamentId, RoundPlan round)
     {
         using var connection = OpenConnection();
         using var transaction = connection.BeginTransaction();
+        CheckTournamentLanes(transaction, tournamentId, round.Heats.SelectMany(h => h.Entries).Select(e => e.LaneNumber));
         using var roundCommand = connection.CreateCommand();
         roundCommand.Transaction = transaction;
         roundCommand.CommandText =
@@ -979,6 +1000,13 @@ public sealed class RaceRepository
             );
             """;
         command.ExecuteNonQuery();
+        command.CommandText = "SELECT COUNT(*) FROM pragma_table_info('tournaments') WHERE name='lane_pair_mask';";
+        if ((long)command.ExecuteScalar()! == 0)
+        {
+            // Existing two-lane tournaments always ran on physical lanes 1 and 4.
+            command.CommandText = "ALTER TABLE tournaments ADD COLUMN lane_pair_mask INTEGER NOT NULL DEFAULT 9 CHECK(lane_pair_mask IN (3,5,6,9,10,12));";
+            command.ExecuteNonQuery();
+        }
         EnsureHeatEntryDialColumn(connection);
         EnsureHeatResultTimingColumns(connection);
         SetUserVersion(connection, CurrentSchemaVersion);

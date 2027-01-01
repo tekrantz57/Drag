@@ -2,8 +2,9 @@ namespace DragWin;
 
 internal static class TreeOutput
 {
-    public static string? Problem(bool mirror, ControllerIdentity? controller, IEnumerable<int> lanes)
+    public static string? Problem(bool mirror, ControllerIdentity? controller, IEnumerable<int> lanes, LaneLayout? layout = null)
     {
+        if (layout?.FirmwareProblem(controller) is { } problem) return problem;
         if (!mirror) return null;
         var minimum = controller switch
         {
@@ -14,15 +15,16 @@ internal static class TreeOutput
         if (controller is null || minimum is null ||
             !Version.TryParse(controller.FirmwareVersion, out var version) || version < minimum)
             return "HUB75 requires protocol 13 and Mega 0.6.14 or Due 0.1.7 or newer. Update the controller or select Conventional in Race and Track Settings.";
-        if (lanes.Any(lane => lane is not (1 or 4)))
-            return "The HUB75 panel displays lanes 1 and 4 only. Choose those lanes or select Conventional in Race and Track Settings.";
+        var pair = layout?.Count == 2 ? layout : new LaneLayout(2);
+        if (lanes.Any(lane => !pair.Contains(lane)))
+            return $"The HUB75 panel displays lanes {pair}. Select a two-lane layout or use Conventional output.";
         return null;
     }
 
-    public static bool Confirm(IWin32Window owner, bool mirror, DragSerialClient client, IEnumerable<int> lanes)
+    public static bool Confirm(IWin32Window owner, bool mirror, DragSerialClient client, IEnumerable<int> lanes, LaneLayout? layout = null)
     {
         var identity = client.CurrentControllerIdentity;
-        if (Problem(mirror, identity, lanes) is { } problem)
+        if (Problem(mirror, identity, lanes, layout) is { } problem)
         {
             MessageBox.Show(owner, problem, "Tree output");
             return false;

@@ -13,7 +13,10 @@ public sealed record Car(
     public string DisplayName => $"{RacerName} — {Name}";
 }
 
-public sealed record Tournament(long Id, string Name, int LaneCount);
+public sealed record Tournament(long Id, string Name, int LaneCount, int LanePairMask = LaneLayout.Outer)
+{
+    internal LaneLayout Layout => new(LaneCount, LanePairMask);
+}
 
 public sealed record RoundEntry(
     Car Car,

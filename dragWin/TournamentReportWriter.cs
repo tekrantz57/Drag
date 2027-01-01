@@ -156,7 +156,7 @@ public static class TournamentReportWriter
         AddCard(builder, "Winner", report.Winner is { } winner
             ? $"{winner.RacerName} - {winner.CarName}"
             : "No winner recorded");
-        AddCard(builder, "Lanes", report.Tournament.LaneCount.ToString(CultureInfo.InvariantCulture));
+        AddCard(builder, "Lanes", report.Tournament.Layout.ToString());
         AddCard(builder, "Status", report.Status);
         AddCard(builder, "Created", report.CreatedAt.ToLocalTime().ToString("g", CultureInfo.CurrentCulture));
         AddCard(builder, "Generated", DateTime.Now.ToString("g", CultureInfo.CurrentCulture));

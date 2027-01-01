@@ -42,8 +42,8 @@ Mode: __________  Tree: __________  Staged delay (ms): __________
 
 Start mode: Automatic / Starter Button __________
 
-Update DragWin first, then install protocol 13 firmware (Mega 0.6.14 or Due
-0.1.7). Current DragWin also accepts protocol 12. For Starter Button mode, select Starter
+Update DragWin first, then install protocol 13 firmware (Mega 0.6.15 or Due
+0.1.8). Current DragWin also accepts protocol 12 for legacy layouts. For Starter Button mode, select Starter
 Button in Race Settings and arm the run. Verify Start Tree stays
 disabled until all participating lanes stage, becomes enabled then, and disables
 after clicking. Check the configured delay before amber. Deliberately roll out
@@ -161,7 +161,10 @@ Lane 4: I1 __________ / __________  I2 __________ / __________
 
 Proceed only after all four lanes pass their individual tests.
 
-- [ ] Test lanes 1 and 4 together in two-lane mode.
+- [ ] Select the wired pair. For 2 and 3 verify lane 2 alone lights the left
+      side and 3 alone the right. Confirm the other lanes do not affect staging.
+- [ ] Reverse the handicap, test a foul, and resume a small bracket after a
+      completed heat. Check lane choice, bye position and physical report numbers.
 - [ ] Test all four participating lanes together in four-lane mode.
 - [ ] Verify the start waits for every participating lane to stage.
 - [ ] Verify each lane receives its own RT, ET, outcome, and installed intervals.

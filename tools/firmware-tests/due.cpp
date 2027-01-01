@@ -115,7 +115,7 @@ int main() {
   assert(testInterruptMask == 1);
   testInterruptMask = 0;
   command("IDENTIFY");
-  assert(Serial.output.find("HELLO:DRAG_MC_DUE:0.1.7:PROTO:13:MCU:SAM3X8E") != std::string::npos);
+  assert(Serial.output.find("HELLO:DRAG_MC_DUE:0.1.8:PROTO:13:MCU:SAM3X8E") != std::string::npos);
   // Simulate all 24 disconnected inputs toggling without any main-loop time.
   stage(false);
   for (uint8_t lane = 0; lane < 4; ++lane) {

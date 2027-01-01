@@ -23,6 +23,31 @@ internal static class PracticeUiTests
         try
         {
             var repository = new RaceRepository(Path.Combine(root, "test.db"), Path.Combine(root, "backups"));
+            var middle = new LaneLayout(2, 6);
+            using (var selector = new ComboBox())
+            {
+                middle.Populate(selector);
+                Check(selector.Items.Count == 7 && middle.Equals(selector.SelectedItem), "Pair selection was not restored.");
+            }
+            Check(TreeOutput.Problem(true, new ControllerIdentity("DRAG_MC_DUE", "0.1.8", 13, "SAM3X8E"), [3], middle) is null &&
+                TreeOutput.Problem(false, new ControllerIdentity("DRAG_MC", "0.6.14", 13, "MEGA2560"), [2, 3], middle) is not null,
+                "Custom pair firmware guard failed.");
+            using (var pairForm = new MainForm(true, repository, new AppSettings
+            {
+                LaneCount = 2,
+                LanePairMask = 6,
+                PracticeLanes = [2, 3],
+                VoiceAnnouncementsEnabled = false
+            }))
+            {
+                var inputs = (CheckBox[])typeof(MainForm).GetField("practiceLaneChecks", flags)!.GetValue(pairForm)!;
+                Check(inputs.Select(i => i.Enabled && i.Checked).SequenceEqual([false, true, true, false]), "Middle practice pair was lost.");
+                object?[] pairArgs = [null, true, null];
+                Check((bool)typeof(MainForm).GetMethod("TryBuildRaceSettingsCommands", flags)!.Invoke(pairForm, pairArgs)!, "Middle setup failed.");
+                var setup = (List<string[]>)pairArgs[0]!;
+                Check(setup.Any(c => c.SequenceEqual(new[] { "SET", "LANES", "2", "2,3" })) &&
+                    setup.Where(c => c[1] == "DIAL").Select(c => c[2]).SequenceEqual(["2", "3"]), "Wrong middle lane commands.");
+            }
             var settings = new AppSettings
             {
                 RaceMode = "BRACKET",

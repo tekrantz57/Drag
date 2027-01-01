@@ -264,7 +264,7 @@ public sealed class MainForm : Form
                 CreateSampleDemoTournament();
                 return;
             }
-            new TournamentSetupForm(raceRepository).ShowDialog(this);
+            new TournamentSetupForm(raceRepository, SelectedLaneCount(), persistedSettings.LanePairMask).ShowDialog(this);
             RefreshTournaments();
         });
         runTournamentButton.Click += (_, _) => RunMainButtonAction(runTournamentButton, RunSelectedTournament);
@@ -1279,7 +1279,7 @@ public sealed class MainForm : Form
     {
         try
         {
-            var tournament = DemoTournamentFactory.Create(raceRepository);
+            var tournament = DemoTournamentFactory.Create(raceRepository, SelectedLaneCount(), persistedSettings.LanePairMask);
             RefreshTournaments();
             tournamentSelector.SelectedItem = tournamentSelector.Items.Cast<Tournament>()
                 .Single(item => item.Id == tournament.Id);
@@ -1361,6 +1361,12 @@ public sealed class MainForm : Form
 
     private bool ApplyRaceSettings()
     {
+        if (SelectedLayout().FirmwareProblem(client.CurrentControllerIdentity) is { } problem)
+        {
+            if (!savedSettingsAppliedToController) AppendLog(problem);
+            savedSettingsAppliedToController = true;
+            return false;
+        }
         return TryBuildRaceSettingsCommands(out var commands) &&
                SendCommandBatch(commands);
     }
@@ -1389,7 +1395,7 @@ public sealed class MainForm : Form
         }
 
         var laneCount = SelectedLaneCount();
-        commands.Add(["SET", "LANES", laneCount.ToString(CultureInfo.InvariantCulture)]);
+        commands.Add(SelectedLayout().SetupCommand());
         commands.Add(["SET", "MODE", mode]);
         commands.Add(["SET", "TREE", treeMode]);
         commands.Add([
@@ -1448,7 +1454,7 @@ public sealed class MainForm : Form
             return;
         }
 
-        if (!TreeOutput.Confirm(this, persistedSettings.MirrorHub75, client, selectedLanes)) return;
+        if (!TreeOutput.Confirm(this, persistedSettings.MirrorHub75, client, selectedLanes, SelectedLayout())) return;
         var passDials = PracticeDials(selectedLanes);
         if (!TryBuildRaceSettingsCommands(out var commands, forArming: true, practiceDials: passDials))
         {
@@ -1674,14 +1680,23 @@ public sealed class MainForm : Form
             persistedSettings.ExportTournamentCsv,
             client.IsConnected,
             persistedSettings.ManualTreeStart,
-            persistedSettings.MirrorHub75);
+            persistedSettings.MirrorHub75,
+            persistedSettings.LanePairMask);
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
             return;
         }
 
+        var changedLayout = SelectedLayout() != dialog.LayoutSelection;
+        if (dialog.LaneCount == 2) persistedSettings.LanePairMask = dialog.LayoutSelection.Mask;
         modeSelector.SelectedItem = dialog.RaceMode;
         laneCountSelector.SelectedItem = dialog.LaneCount.ToString(CultureInfo.InvariantCulture);
+        if (changedLayout && dialog.LaneCount == 2)
+        {
+            persistedSettings.SensorTestLanes = dialog.LayoutSelection.Lanes;
+            for (var i = 0; i < LaneCount; i++)
+                practiceLaneChecks[i].Checked = dialog.LayoutSelection.Contains(i + 1);
+        }
         treeModeSelector.SelectedItem = dialog.TreeMode;
         stagingModeSelector.SelectedItem = dialog.StagingMode;
         stagedDelayInput.Value = dialog.StagedDelaySeconds;
@@ -1714,7 +1729,7 @@ public sealed class MainForm : Form
         }
         UpdateSettingsSummary();
         AppendLog(
-            $"Settings saved: {dialog.LaneCount} lanes, {dialog.RaceMode}, " +
+            $"Settings saved: lanes {dialog.LayoutSelection}, {dialog.RaceMode}, " +
             $"{dialog.TreeMode} Tree, {StagingModeLabel(dialog.StagingMode)}, " +
             $"{dialog.StagedDelaySeconds:0.000}s staged delay.");
         if (client.IsConnected)
@@ -1722,6 +1737,11 @@ public sealed class MainForm : Form
             if (dialog.ManualTreeStart && !StarterButtonSession.Supported(client.CurrentControllerIdentity))
             {
                 MessageBox.Show(this, StarterButtonSession.FirmwareRequirement, Text);
+                return;
+            }
+            if (dialog.LayoutSelection.FirmwareProblem(client.CurrentControllerIdentity) is { } problem)
+            {
+                MessageBox.Show(this, problem, Text);
                 return;
             }
             ApplyRaceSettings();
@@ -1776,19 +1796,7 @@ public sealed class MainForm : Form
             message.Parts[3] == "MODE")
         {
             modeSelector.SelectedItem = message.Parts[4];
-            var lanesIndex = -1;
-            for (var index = 5; index < message.Parts.Count; index++)
-            {
-                if (message.Parts[index] == "LANES")
-                {
-                    lanesIndex = index;
-                    break;
-                }
-            }
-            if (lanesIndex >= 0 && lanesIndex + 1 < message.Parts.Count)
-            {
-                laneCountSelector.SelectedItem = message.Parts[lanesIndex + 1];
-            }
+            // A tournament can use a different layout; STATUS only reports the count and heat.
             UpdateDistanceFromStatus(message, "TRACK_IN_X1000", trackLengthInput);
             UpdateDistanceFromStatus(message, "TRAP_IN_X1000", speedTrapLengthInput);
             UpdateDialInputState();
@@ -1896,8 +1904,9 @@ public sealed class MainForm : Form
             return;
         }
 
-        if (!TreeOutput.Confirm(this, persistedSettings.MirrorHub75, client, [])) return;
-        using var form = new LightTreeTestForm(client, persistedSettings.MirrorHub75);
+        var layout = SelectedLayout();
+        if (persistedSettings.MirrorHub75 && !TreeOutput.Confirm(this, true, client, [], layout)) return;
+        using var form = new LightTreeTestForm(client, persistedSettings.MirrorHub75, layout.Mask);
         form.ShowDialog(this);
     }
 
@@ -2174,6 +2183,7 @@ public sealed class MainForm : Form
         {
             RaceMode = modeSelector.SelectedItem as string ?? "BRACKET",
             LaneCount = SelectedLaneCount(),
+            LanePairMask = persistedSettings.LanePairMask,
             TreeMode = treeModeSelector.SelectedItem as string ?? "FULL",
             StagingMode = stagingModeSelector.SelectedItem as string ?? "BOTH_BLOCKED",
             ManualTreeStart = persistedSettings.ManualTreeStart,
@@ -2301,7 +2311,7 @@ public sealed class MainForm : Form
         var mode = modeSelector.SelectedItem as string ?? "BRACKET";
         var tree = treeModeSelector.SelectedItem as string ?? "FULL";
         settingsSummaryLabel.Text =
-            $"{SelectedLaneCount()} lanes  |  {mode.Replace('_', ' ')}  |  " +
+            $"{(SelectedLaneCount() == 4 ? "4 lanes" : "Lanes " + SelectedLayout().Pair)}  |  {mode.Replace('_', ' ')}  |  " +
             $"{tree} Tree  |  " +
             $"{StagingModeLabel(stagingModeSelector.SelectedItem as string)}  |  " +
             $"{stagedDelayInput.Value:0.000}s delay  |  " +
@@ -2360,10 +2370,6 @@ public sealed class MainForm : Form
                 {
                     practiceLane.Checked = false;
                 }
-                else if (laneCount == 2)
-                {
-                    practiceLane.Checked = lane is 0 or 3 && practiceLane.Checked;
-                }
             }
             practiceDialInputs[lane].Enabled = enabled && practiceLane is { Enabled: true, Checked: true };
         }
@@ -2401,8 +2407,10 @@ public sealed class MainForm : Form
     private int SelectedLaneCount() =>
         int.TryParse(laneCountSelector.SelectedItem as string, out var count) ? count : 4;
 
-    private static bool LaneIsActive(int zeroBasedLane, int laneCount) =>
-        laneCount == 4 || zeroBasedLane is 0 or 3;
+    private LaneLayout SelectedLayout() => new(SelectedLaneCount(), persistedSettings.LanePairMask);
+
+    private bool LaneIsActive(int zeroBasedLane, int laneCount) =>
+        laneCount == 4 || (persistedSettings.LanePairMask & (1 << zeroBasedLane)) != 0;
 
     private static string ToThousandthsOfAnInch(decimal inches) =>
         decimal.ToInt32(inches * 1000M).ToString(CultureInfo.InvariantCulture);

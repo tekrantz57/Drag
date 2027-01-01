@@ -5,7 +5,7 @@ ASCII `0x20` through `0x7E` are not permitted inside a message.
 
 The serial link runs at 115200 baud.
 
-Current source firmware is Mega DragMC 0.6.14 / Due 0.1.7, protocol 13. Protocol 9 added optional
+Current source firmware is Mega DragMC 0.6.15 / Due 0.1.8, protocol 13. Protocol 9 added optional
 starter-button authorization. Protocol 10 captures speed-trap and finish on the
 first sampled raw blocked edge and adds requested scan-timing diagnostics. Pins,
 staging debounce, and Tree timing are unchanged.
@@ -109,8 +109,11 @@ interval pairs, manual start, red light and a deliberate disconnect.
 Dial-ins use integer milliseconds on the wire. The controller accepts
 `100` through `60000`.
 
-The active lane count is either `2` or `4`. Two-lane mode uses physical lanes
-1 and 4; lanes 2 and 3 are ignored and their lights are forced off.
+The active lane count is either `2` or `4`. Plain `SET:LANES:2` selects 1 and 4.
+Starting with Mega 0.6.15 / Due 0.1.8, `SET:LANES:2:2,3` selects the middle pair.
+Use two distinct ascending digits 1 through 4 separated by a comma. ACK echoes
+the full command. This sets the default heat mask; HEAT_LANES may narrow it
+without moving the physical lanes. STATUS lane count alone cannot identify a pair.
 
 Track and speed-trap lengths use integer thousandths of an inch. They are
 updated together, and the speed-trap length must be shorter than the track.
@@ -144,8 +147,10 @@ default. Mode changes are rejected during an active race or result delivery.
 
 Mega 0.6.14 and Due 0.1.7 support optional `ARM:MANUAL:13:HUB75`, `ARM:AUTO:13:HUB75` and
 `LIGHT_TEST:START:HUB75`. ACK echoes the entire request. The suffix requests
-a one-way mirror of conventional lights for this pass or test only. An ARM
-including lane 2 or 3 with this suffix returns `ERROR:SETUP:HUB75_LANES`.
+a one-way mirror of conventional lights for this pass or test only. A panel ARM
+outside the display pair returns `ERROR:SETUP:HUB75_LANES`. The pair is 1 and 4
+in four-lane mode. For a custom pair, ARM uses the configured layout; lamp test
+uses e.g. `LIGHT_TEST:START:HUB75:2,3` independently of race setup.
 Unmodified commands select conventional only. DragWin checks controller identity,
 version and lanes before sending these extensions. Acknowledgement is from
 DragMC, not the panel. See [panel link](../DragTreePanel/README.md).
@@ -201,6 +206,7 @@ accepts a later stage blockage even after the pre-stage beam has cleared.
 - `RESET_SENSOR_DIAGNOSTICS`
 - `RESET`
 - `SET:LANES:<2|4>`
+- `SET:LANES:2:<left>,<right>`
 - `SET:HEAT_LANES:<comma-separated-physical-lanes>`
 - `SET:INTERVAL_LANES:<NONE|comma-separated-physical-lanes>`
 - `SET:DISTANCES:<track-inches-x1000>:<trap-inches-x1000>`
@@ -249,6 +255,7 @@ accepted only outside staging and an active race.
 - `ACK:LIGHT_TEST:STOP`
 - `ACK:RESET_SENSOR_DIAGNOSTICS`
 - `ACK:SET:LANES:<2|4>`
+- `ACK:SET:LANES:2:<left>,<right>`
 - `ACK:SET:HEAT_LANES:<comma-separated-physical-lanes>`
 - `ACK:SET:INTERVAL_LANES:<NONE|comma-separated-physical-lanes>`
 - `ACK:SET:DISTANCES:<track-inches-x1000>:<trap-inches-x1000>`

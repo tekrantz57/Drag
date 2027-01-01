@@ -2,7 +2,7 @@ namespace DragWin;
 
 public static class DemoTournamentFactory
 {
-    public static Tournament Create(RaceRepository repository)
+    public static Tournament Create(RaceRepository repository, int laneCount = 4, int lanePairMask = LaneLayout.Outer)
     {
         var racers = repository.GetRacers();
         var existingCars = repository.GetCars();
@@ -20,8 +20,8 @@ public static class DemoTournamentFactory
         }
 
         var tournament = repository.CreateTournament(
-            $"Demo Tournament {DateTime.Now:yyyy-MM-dd HH:mm:ss}", 4, cars.Select(car => car.Id).ToArray());
-        repository.SaveRound(tournament.Id, new TournamentPlanner().CreateRound(cars, 4, 1));
+            $"Demo Tournament {DateTime.Now:yyyy-MM-dd HH:mm:ss}", laneCount, cars.Select(car => car.Id).ToArray(), lanePairMask);
+        repository.SaveRound(tournament.Id, new TournamentPlanner().CreateRound(cars, laneCount, 1, lanePairMask: lanePairMask));
         return tournament;
     }
 }

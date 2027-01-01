@@ -7,17 +7,19 @@ One panel is treated as a 32-by-64 portrait display with two independent 16-by-6
 ## DragMC one-way mirror (bench only)
 
 The standalone USB LINK TEST sequence was verified on one physical panel. The
-DragMC UART link is a separate test. Use a single panel and controller lanes **1 and 4**.
+DragMC UART link is a separate test. Use one panel and select a physical pair.
+The examples below use the original **1 and 4** layout.
 
 1. Leave the signal disconnected for uploading. Upload this sketch to the Waveshare.
-2. Use the current DragWin and install the **Mega 0.6.14** or **Due 0.1.7**
+2. Use the current DragWin and install the **Mega 0.6.15** or **Due 0.1.8**
    package via File > Update Controller Firmware (Due: Programming Port).
    No sketch switch is required. Keep D18/D19 reserved for Serial1.
    In Configure > Race and track settings > Race > Tree output, choose
    **Conventional + HUB75**. This saved preference takes effect at the next
    lamp test or hardware arm, including tournament heats. Conventional is
    the default. Both options drive the seven-pin outputs. The panel option
-   requires a heat using only lane 1, lane 4 or both.
+   mirrors the selected pair (1 and 4 only in four-lane mode). No panel
+   firmware change is needed. For 2 and 3, substitute 2 for 1 and 3 for 4 below.
 3. Power down both boards. Connect controller GND to Waveshare GPIO header GND.
    **Due:** connect TX1 (D18) directly to IO46.
    **[Mega](https://store.arduino.cc/products/arduino-mega-2560-rev3): never connect D18 directly to IO46.**
@@ -111,7 +113,7 @@ With the usual panel power and USB serial monitor at 115200 baud, newline or CRL
 2. Watch the left side stage first and count down one amber at a time. The right side stages later. At three seconds expect green on the left and all three Pro ambers on the right, then a right-side foul. This mixed pattern exercises both rendering paths, not a real race format.
 3. Traffic stops at five seconds. Both sides should go completely dark shortly afterward. `STATUS` should show `LINK UNSYNCED`. Send `STOP` to return to ordinary commands. In link mode use uppercase commands; `STOP` and `RESET` blank the screen, unlike ordinary demo STOP.
 
-`LINK RX` instead accepts scripted snapshots over USB. Link mode suppresses ordinary bench commands, animations and text. The receiver never starts a countdown itself. One panel displays controller lanes **1 and 4**, even for a bye (manual demo commands still use 1 and 2). Two panels display 1 through 4.
+`LINK RX` instead accepts scripted snapshots over USB. Link mode suppresses ordinary bench commands, animations and text. The receiver never starts a countdown itself. One panel displays protocol slots **1 and 4**. DragMC maps the lower physical lane to slot 1 (left) and the higher to slot 4 (right), even for a bye. Manual demo commands still use 1 and 2. Two-panel bench mode displays slots 1 through 4.
 
 Provisional panel protocol, separate from DragWin protocol 13: one ASCII line
 `!1OssssqqqqAABBCCDDcc`, uppercase hex fields. O is S (blank sync), D (full display), or X (blank and disarm).

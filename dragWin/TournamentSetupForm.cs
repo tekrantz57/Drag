@@ -19,7 +19,7 @@ public sealed class TournamentSetupForm : Form
     private readonly ComboBox laneCountSelector = new()
     {
         DropDownStyle = ComboBoxStyle.DropDownList,
-        Width = 72
+        Width = 116
     };
     private readonly Label selectionSummary = new()
     {
@@ -58,7 +58,7 @@ public sealed class TournamentSetupForm : Form
     private bool setupActionRunning;
     private bool suppressPreviewRefresh;
 
-    public TournamentSetupForm(RaceRepository repository)
+    public TournamentSetupForm(RaceRepository repository, int laneCount = 4, int lanePairMask = LaneLayout.Outer)
     {
         this.repository = repository;
         Text = "Create Tournament";
@@ -66,8 +66,7 @@ public sealed class TournamentSetupForm : Form
         Size = new Size(1050, 700);
         StartPosition = FormStartPosition.CenterParent;
 
-        laneCountSelector.Items.AddRange(["2", "4"]);
-        laneCountSelector.SelectedItem = "4";
+        new LaneLayout(laneCount, lanePairMask).Populate(laneCountSelector);
         UiStyles.ConfigurePrimaryButton(createButton, UiStyles.BlueAction);
 
         roundPreview.Columns.Add(new DataGridViewTextBoxColumn
@@ -299,8 +298,8 @@ public sealed class TournamentSetupForm : Form
             return;
         }
 
-        var laneCount = int.Parse((string)laneCountSelector.SelectedItem!);
-        previewRound = planner.CreateRound(selectedCars, laneCount, 1);
+        var layout = (LaneLayout)laneCountSelector.SelectedItem!;
+        previewRound = planner.CreateRound(selectedCars, layout.Count, 1, lanePairMask: layout.Mask);
         var duplicateWarnings = 0;
         foreach (var heat in previewRound.Heats)
         {
@@ -368,11 +367,11 @@ public sealed class TournamentSetupForm : Form
         try
         {
             var selectedCars = carList.CheckedItems.Cast<Car>().ToArray();
-            var laneCount = int.Parse((string)laneCountSelector.SelectedItem!);
+            var layout = (LaneLayout)laneCountSelector.SelectedItem!;
             var tournament = repository.CreateTournament(
                 tournamentNameInput.Text,
-                laneCount,
-                selectedCars.Select(car => car.Id).ToArray());
+                layout.Count,
+                selectedCars.Select(car => car.Id).ToArray(), layout.Mask);
             repository.SaveRound(tournament.Id, previewRound);
             MessageBox.Show(
                 this,

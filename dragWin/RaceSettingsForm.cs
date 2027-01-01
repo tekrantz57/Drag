@@ -87,7 +87,8 @@ public sealed class RaceSettingsForm : Form
         bool exportTournamentCsv,
         bool controllerConnected,
         bool manualTreeStart = false,
-        bool mirrorHub75 = false)
+        bool mirrorHub75 = false,
+        int lanePairMask = LaneLayout.Outer)
     {
         Text = "Race and Track Settings";
         StartPosition = FormStartPosition.CenterParent;
@@ -98,16 +99,15 @@ public sealed class RaceSettingsForm : Form
         ClientSize = new Size(570, 534);
 
         modeSelector.Items.AddRange(["HEADS_UP", "BRACKET"]);
-        laneCountSelector.Items.AddRange(["2", "4"]);
+        new LaneLayout(laneCount, lanePairMask).Populate(laneCountSelector);
         treeSelector.Items.AddRange(["FULL", "PRO"]);
         stagingModeSelector.Items.AddRange(["Both beams blocked", "Pre-stage then stage"]);
         modeSelector.SelectedItem = raceMode;
-        laneCountSelector.SelectedItem = laneCount.ToString();
         treeSelector.SelectedItem = treeMode;
         stagingModeSelector.SelectedIndex = stagingMode == "IN_ORDER" ? 1 : 0;
         treeStartSelector.Items.AddRange(["Automatic", "Starter Button"]);
         treeStartSelector.SelectedIndex = manualTreeStart ? 1 : 0;
-        treeOutputSelector.Items.AddRange(["Conventional (7 pins per lane)", "Conventional + HUB75 (lanes 1 and 4)"]);
+        treeOutputSelector.Items.AddRange(["Conventional (7 pins per lane)", "Conventional + HUB75 (two lanes)"]);
         treeOutputSelector.SelectedIndex = mirrorHub75 ? 1 : 0;
         stagedDelayInput.Value = Math.Clamp(stagedDelaySeconds, stagedDelayInput.Minimum, stagedDelayInput.Maximum);
         trackLengthInput.Value = Math.Clamp(trackLengthInches, trackLengthInput.Minimum, trackLengthInput.Maximum);
@@ -194,7 +194,8 @@ public sealed class RaceSettingsForm : Form
     }
 
     public string RaceMode => (string)modeSelector.SelectedItem!;
-    public int LaneCount => int.Parse((string)laneCountSelector.SelectedItem!);
+    internal LaneLayout LayoutSelection => (LaneLayout)laneCountSelector.SelectedItem!;
+    public int LaneCount => LayoutSelection.Count;
     public string TreeMode => (string)treeSelector.SelectedItem!;
     public string StagingMode => stagingModeSelector.SelectedIndex == 1 ? "IN_ORDER" : "BOTH_BLOCKED";
     public decimal StagedDelaySeconds => stagedDelayInput.Value;
@@ -423,10 +424,9 @@ public sealed class RaceSettingsForm : Form
     private void UpdateDialState()
     {
         var bracket = string.Equals(modeSelector.SelectedItem as string, "BRACKET", StringComparison.Ordinal);
-        var laneCount = int.TryParse(laneCountSelector.SelectedItem as string, out var count) ? count : 4;
         for (var lane = 0; lane < dialInputs.Length; lane++)
         {
-            dialInputs[lane].Enabled = bracket && (laneCount == 4 || lane is 0 or 3);
+            dialInputs[lane].Enabled = bracket && LayoutSelection.Contains(lane + 1);
         }
     }
 

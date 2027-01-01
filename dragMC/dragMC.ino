@@ -222,6 +222,7 @@ bool starterButtonMode = false;
 bool startAuthorized = false;
 uint16_t stagingToken = 0;
 uint8_t activeLaneCount = MAX_LANE_COUNT;
+uint8_t leftLane = 0, rightLane = 3;
 uint8_t heatLaneMask = 0x0F;
 uint8_t splitLaneMask = 0;
 TreeState treeState = TreeState::WaitingForAllLanes;
@@ -429,6 +430,7 @@ void sendLaneEvent(const uint8_t lane, const char* event) {
 uint8_t laneLightStates[MAX_LANE_COUNT] = {};
 PanelMirror panelMirror;
 bool panelPortStarted = false;
+uint8_t panelLeft = 0, panelRight = 3;
 
 void selectPanelOutput(PanelMirror::Mode mode) {
   if (mode != PanelMirror::Off && !panelPortStarted) {
@@ -496,7 +498,7 @@ unsigned long treeGreenDelayMs() {
 }
 
 bool laneIsActive(const uint8_t lane) {
-  return activeLaneCount == 4 || lane == 0 || lane == 3;
+  return activeLaneCount == 4 || lane == leftLane || lane == rightLane;
 }
 
 bool laneParticipates(const uint8_t lane) {
@@ -508,7 +510,7 @@ bool laneHasSplitSensors(const uint8_t lane) {
 }
 
 uint8_t defaultHeatLaneMask() {
-  return activeLaneCount == 4 ? 0x0F : 0x09;
+  return activeLaneCount == 4 ? 0x0F : (1U << leftLane) | (1U << rightLane);
 }
 
 void formatHeatLanes(char* destination, const size_t destinationSize) {
@@ -1360,20 +1362,37 @@ void stopLightTest(const bool acknowledge) {
   if (acknowledge) sendFlashProtocolMessage(PSTR("ACK:LIGHT_TEST:STOP"));
 }
 
+bool parseLanePair(const char* text, uint8_t& left, uint8_t& right) {
+  if (!text || strlen(text) != 3 || text[1] != ',' ||
+      text[0] < '1' || text[2] > '4' || text[0] >= text[2]) return false;
+  left = text[0] - '1';
+  right = text[2] - '1';
+  return true;
+}
+
 void processLightTestCommand(char* line) {
-  const bool panelTest = strcmp_P(line, PSTR("LIGHT_TEST:START:HUB75")) == 0;
+  const bool panelTest = strncmp_P(line, PSTR("LIGHT_TEST:START:HUB75"), 22) == 0;
+  uint8_t left = 0, right = 3;
+  if (panelTest && line[22] && (line[22] != ':' || !parseLanePair(line + 23, left, right))) {
+    sendFlashProtocolMessage(PSTR("ERROR:VALUE:LANES"));
+    return;
+  }
   if (panelTest || strcmp_P(line, PSTR("LIGHT_TEST:START")) == 0) {
     if (!lightTestEnabled && treeState != TreeState::WaitingForAllLanes) {
       sendFlashProtocolMessage(PSTR("ERROR:STATE:RACE_ACTIVE"));
       return;
     }
-    if (!lightTestEnabled) {
+    if (!lightTestEnabled || panelLeft != left || panelRight != right) {
       lightTestEnabled = true;
       turnOffAllLights();
     }
+    panelLeft = left;
+    panelRight = right;
     selectPanelOutput(panelTest ? PanelMirror::Lamps : PanelMirror::Off);
     if (panelTest) {
-      sendFlashProtocolMessage(PSTR("ACK:LIGHT_TEST:START:HUB75"));
+      char message[32];
+      snprintf_P(message, sizeof(message), PSTR("ACK:%s"), line);
+      sendProtocolMessage(message);
       return;
     }
     sendFlashProtocolMessage(PSTR("ACK:LIGHT_TEST:START"));
@@ -1576,19 +1595,23 @@ void processSetCommand(char* line) {
     return;
   }
 
-  if (strcmp(setting, "LANES") == 0 && value2 == nullptr) {
+  if (strcmp(setting, "LANES") == 0) {
+    uint8_t left = 0, right = 3;
     const unsigned long requestedCount = unsignedField(value1);
-    if (requestedCount != 2 && requestedCount != 4) {
+    if ((requestedCount != 2 && requestedCount != 4) ||
+        (value2 && (requestedCount != 2 || !parseLanePair(value2, left, right)))) {
       sendFlashProtocolMessage(PSTR("ERROR:VALUE:LANES"));
       return;
     }
     activeLaneCount = requestedCount;
+    leftLane = left;
+    rightLane = right;
     heatLaneMask = defaultHeatLaneMask();
     turnOffRaceLights();
     updateStagingLights();
     char message[24];
-    snprintf_P(
-        message, sizeof(message), PSTR("ACK:SET:LANES:%u"), activeLaneCount);
+    if (value2) snprintf_P(message, sizeof(message), PSTR("ACK:SET:LANES:2:%s"), value2);
+    else snprintf_P(message, sizeof(message), PSTR("ACK:SET:LANES:%u"), activeLaneCount);
     sendProtocolMessage(message);
     return;
   }
@@ -1754,7 +1777,7 @@ void processCommand(char* line) {
       sendFlashProtocolMessage(PSTR("ERROR:STATE:ARM"));
       return;
     }
-    if (panelRace && (heatLaneMask & 0x06)) {
+    if (panelRace && (heatLaneMask & ~((1U << leftLane) | (1U << rightLane)))) {
       sendFlashProtocolMessage(PSTR("ERROR:SETUP:HUB75_LANES"));
       return;
     }
@@ -1771,6 +1794,8 @@ void processCommand(char* line) {
       }
     }
 #endif
+    panelLeft = leftLane;
+    panelRight = rightLane;
     selectPanelOutput(panelRace ? PanelMirror::Race : PanelMirror::Off);
     armSensorCapture();
     raceSetupHeld = false;
@@ -2032,8 +2057,9 @@ void loop() {
   if (panelPortStarted) {
     if (!lightTestEnabled && !raceArmed && treeState != TreeState::ShowingResults)
       panelMirror.start(PanelMirror::Off);
-    const uint8_t outerLanes[4] = {laneLightStates[0], 0, 0, laneLightStates[3]};
-    panelMirror.service(Serial1, millis(), outerLanes);
+    // Panel protocol slots are fixed, even when only one car is running.
+    const uint8_t slots[4] = {laneLightStates[panelLeft], 0, 0, laneLightStates[panelRight]};
+    panelMirror.service(Serial1, millis(), slots);
   }
   updateHeartbeat(nowMs);
   serviceRaceResults();
